@@ -51,7 +51,7 @@ Wat een echte weegschaal moet doen om met GramIQ te werken:
 | Wifi-uitval | metingen bufferen en daarna in volgorde versturen (≤ 1 dag oud) |
 
 Ongeldige berichten worden geweigerd (reden in `/api/aiops` → `datakwaliteit.geweigerd_per_reden`).
-Een nieuwe weegschaal registreert zich vanzelf; koppel er daarna een product aan in de tabel `weegschalen`.
+Een nieuwe weegschaal registreert zich vanzelf; koppel er daarna een product aan in het tabblad ⚙️ *Beheer* van het dashboard.
 
 ## Configuratie (omgevingsvariabelen)
 
@@ -61,6 +61,7 @@ Volledige lijst met uitleg: docstring van `backend/config.py`. De belangrijkste:
 |---|---|---|
 | `GRAMIQ_MODUS` | `demo` | `productie`: weigert te starten als iets hieronder ontbreekt |
 | `GRAMIQ_DASHBOARD_GEBRUIKER` / `_WACHTWOORD` | leeg = geen login | verplicht, wachtwoord ≥ 12 tekens |
+| `GRAMIQ_BEHEER_WACHTWOORD` | leeg = beheer zonder code | ≥ 12 tekens, anders dan de filiaallogin; leeg = beheer **uit** |
 | `MQTT_GEBRUIKER` / `MQTT_WACHTWOORD` | gezet door `start.py` | verplicht |
 | `MQTT_TLS`, `MQTT_CA`, `MQTT_POORT` | uit, -, 1883 | aan, `ca.crt`, 8883 |
 | `GRAMIQ_DOCS` | aan | uit |
@@ -86,6 +87,13 @@ Alle routes vragen een login (behalve `/api/health`). In demomodus staat de inte
 | `GET /api/aiops` | Kwaliteit van de AI, datakwaliteit, drift, alarmen ([AIOPS.md](AIOPS.md)) |
 | `GET /api/model`, `/api/producten`, `/api/weegschalen`, `/api/database` | Info |
 | `GET /api/lab/*` | AI-lab (wat-als-scenario's) |
+| `POST /api/bestelling/{bak}` | Medewerker bevestigt of past de bestelling van vandaag aan: `{"besteld_kg": 18.5, "reden": "weer"}`. Reden verplicht bij > 0,5 kg én > 10% afwijking; codes in `GET /api/bestelling` → `redenen` |
+| `PUT /api/weegschalen/{bak}` | **Beheer.** Koppelen aan een product, naam, tarra, actief: `{"product_id": 3}` (enkel meegestuurde velden veranderen; `null` = ontkoppelen) |
+| `POST /api/producten` | **Beheer.** Nieuw product (naam, stukgewicht, capaciteit, optioneel kassacode) |
+| `GET /api/wijzigingen` | Logboek van alle beheerwijzigingen |
+
+Schrijfroutes vragen `Content-Type: application/json`, komen enkel van het dashboard zelf (CSRF-bescherming)
+en zijn hoogstens 8 KB. Beheerroutes vragen daarnaast de header `X-GramIQ-Beheer` met de beheerderscode.
 
 ## Installatie in productie (winkel-pc)
 

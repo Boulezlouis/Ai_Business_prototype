@@ -25,8 +25,9 @@ per onderdeel wat er **gebouwd en getest** is, en wat er **nog moet gebeuren**.
 | **Weegschalen** | Gesimuleerd | Firmware-contract vastgelegd (topic, JSON, login per weegschaal, TLS) | Echte hardware kiezen, kalibreren, testen met 2–3 weegschalen |
 | **Data en model** | Getraind op één Chinese supermarkt | Regressietests bewaken het model; AI-Ops meet de echte fout | Hertrainen op eigen kassadata; feestdagen en promoties toevoegen (fase 2, week 2–3) |
 | **Infrastructuur** | `python start.py` op een laptop | Docker Compose voor de winkel-pc (Mosquitto + backend + Caddy HTTPS + nachtelijke back-up); onderhoudsscript | Winkel-pc of VM bestellen; installatie door Lidl IT; back-up naar een tweede schijf of NAS |
-| **Testen** | 27/27 E2E-tests (website) | 118 geautomatiseerde tests + 9 performantietests, belastingstest, kwetsbaarheidsscans, CI bij elke commit | Acceptatietest door de medewerkers in week 8 van de pilot |
+| **Testen** | 27/27 E2E-tests (website) | 149 geautomatiseerde tests + 9 performantietests, belastingstest, kwetsbaarheidsscans, CI bij elke commit | Acceptatietest door de medewerkers in week 8 van de pilot |
 | **AI-Ops** | Geen | Elke voorspelling wordt achteraf getoetst; alarmen bij te grote fout, weigeringen of een stille weegschaal; weekrapport | Drempels bijstellen na 4 weken pilotdata; webhook naar het Teams-kanaal van de beheerder |
+| **Menselijk toezicht en beheer** | Bestelvoorstel enkel om te lezen; weegschaal koppelen enkel in de database | Medewerker bevestigt of past elke bestelling aan (reden uit een vaste lijst bij afwijking), AI-Ops volgt hoe vaak; tabblad *Beheer* om weegschalen te koppelen en producten toe te voegen, met aparte beheerderscode en logboek | Echte kassa-export als bron voor de kassacodes; bestelling doorsturen naar het bestelsysteem van Lidl (buiten scope MVP) |
 | **Support en opleiding** | Geen | RACI, incidentprocedure, onderhoudskalender, gebruikershandleiding | 30 min opleiding per medewerker; namen invullen in de RACI |
 
 ## Wat er in de code veranderde
@@ -38,6 +39,7 @@ Alle wijzigingen staan in `real_data_prototype/GramIQ_RealData/`:
 | `backend/validatie.py` | **nieuw**: invoercontrole op elk MQTT-bericht (lost de crash uit testrapport fase 1 op) |
 | `backend/beveiliging.py` | **nieuw**: login, rate limit, beveiligingsheaders, `/docs` uit |
 | `backend/config.py` | **nieuw**: alle instellingen via omgevingsvariabelen; demo- of productiemodus (*fail closed*) |
+| `backend/main.py` + `frontend/src/Beheer.jsx` | bestelling bevestigen of aanpassen (menselijk toezicht), weegschaal koppelen en producten toevoegen (beheer), logboek |
 | `backend/aiops.py` | **nieuw**: monitoring van de AI-kwaliteit na de livegang |
 | `backend/main.py` | gebruikt het bovenstaande; nieuwe routes `/api/health` en `/api/aiops`; MQTT met login en TLS |
 | `backend/database.py` | tabellen voor AI-Ops en audit; back-up, bewaartermijn, integriteitscontrole; geen pad meer in de API; dubbele index weg (20% minder schijfruimte) |

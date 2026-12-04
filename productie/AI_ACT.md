@@ -25,7 +25,7 @@ Daarom, als bewuste ontwerpkeuze (slide 8 en 9):
 
 | Maatregel | Waar |
 |---|---|
-| GramIQ slaat niet op *wie* bijvult; er is geen gebruikersaccount per medewerker | Database (`backend/database.py`): geen persoonsvelden; gedeelde filiaallogin |
+| GramIQ slaat niet op *wie* bijvult of bestelt; er is geen gebruikersaccount per medewerker | Database (`backend/database.py`): geen persoonsvelden; gedeelde filiaallogin; de reden bij een aangepaste bestelling is een keuze uit een vaste lijst, geen vrije tekst (er kan geen naam of opmerking over een collega in) |
 | Enkel totalen per bak en per dag, geen rapporten per shift of per persoon | Dashboard en API |
 | Geen koppeling met uurroosters of personeelssystemen | Architectuur ([TECHNISCH.md](TECHNISCH.md)) |
 | Contractuele afspraak: de data wordt niet gebruikt om personeel te beoordelen | Gebruiksvoorwaarden pilot, getekend door de filiaalmanager |
@@ -39,9 +39,9 @@ Acceptatietest scenario 11 controleert dat de filiaalmanager deze grens kent.
 | Verplichting / goede praktijk | Status | Hoe |
 |---|---|---|
 | **AI-geletterdheid (art. 4)**, verplicht sinds 2 februari 2025 voor iedereen die AI inzet | Gepland | 30 minuten opleiding per medewerker: wat de AI kan en niet kan, waarom er een marge is, dat de AI drukke dagen onderschat, dat zij/hij altijd beslist. Ondersteund door de [gebruikershandleiding](GEBRUIKERSHANDLEIDING.md) |
-| Menselijk toezicht (vrijwillig, maar verstandig) | ✅ | De AI geeft enkel voorstellen; een medewerker bevestigt elke bestelling. Automatisch bestellen is bewust *won't* (slide 7 en 9) |
+| Menselijk toezicht (vrijwillig, maar verstandig) | ✅ | De AI geeft enkel voorstellen; een medewerker bevestigt of past elke bestelling aan in het dashboard (kolom *Jouw bestelling*, `POST /api/bestelling/{bak}`). Wijkt de medewerker meer dan 10% af, dan kiest die een reden uit een vaste lijst (feestdag/actie, weer, voorraad, levering, kwaliteit, ander). Voorstel en beslissing worden naast elkaar bewaard (tabel `bestellingen`), zonder te noteren *wie* besliste. Automatisch bestellen is bewust *won't* (slide 7 en 9) |
 | Transparantie naar de gebruiker | ✅ | Het dashboard toont altijd de marge, de methode (AI of simpele regel) en de testcijfers; het paneel *Kwaliteit van de AI* toont de echte fout |
-| Kwaliteit en robuustheid opvolgen | ✅ | AI-Ops ([AIOPS.md](AIOPS.md)), regressietests bij elk hertrainen |
+| Kwaliteit en robuustheid opvolgen | ✅ | AI-Ops ([AIOPS.md](AIOPS.md)), regressietests bij elk hertrainen; AI-Ops volgt ook hoe vaak medewerkers het voorstel aanpassen en waarom |
 | Gegevensbeheer: bekende beperkingen | ✅ gedocumenteerd | Getraind op één Chinese supermarkt (2020–2023); kent geen feestdagen. Hertrainen op eigen kassadata vóór de livegang |
 | Vrijwillige gedragscode (art. 95) | Optioneel | Kan aansluiten bij het AI-beleid van Lidl |
 | Logging | ✅ | Voorspellingen per minuut bewaard (tabel `voorspellingen`), evaluaties in `ai_evaluaties` |

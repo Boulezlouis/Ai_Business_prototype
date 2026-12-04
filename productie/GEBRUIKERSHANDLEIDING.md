@@ -46,6 +46,13 @@ filiaallogin (die staat in de wachtwoordkluis van de filiaalmanager, niet op een
 - is groot genoeg voor **ongeveer 8 op de 10 dagen**, plus het normale bederf;
 - is **een voorstel**: jij past het aan als je iets weet wat GramIQ niet weet (zie hieronder).
 
+**Bestelling bevestigen.** In de kolom *Jouw bestelling* staat het voorstel al ingevuld.
+- Klopt het? Klik **Bevestig**.
+- Wil je meer of minder? Typ de hoeveelheid. Wijk je meer dan 10% af, kies dan **waarom**
+  (feestdag of actie, weer, nog voorraad in het magazijn, levering, kwaliteit, andere reden).
+  Zo leert GramIQ wat het mist. Er wordt niet bijgehouden *wie* bevestigde.
+- Je kan het dezelfde dag nog wijzigen met **Wijzig**.
+
 **3. Kwaliteit van de AI.** Hier zie je of GramIQ de laatste week goed voorspelde:
 hoeveel minuten het ernaast zat, of de bestelling volstond, en of er een weegschaal stil viel.
 Staat er een **rode melding**, verwittig dan de filiaalmanager.
@@ -89,7 +96,7 @@ het merkt dat het veel drukker is dan normaal.
 | Eén bak verandert niet meer, of *stil gevallen* in het paneel | Kijk of de weegschaal stroom heeft en of er niets onder klem zit. Blijft het: meld het aan de filiaalmanager. |
 | Gewicht klopt duidelijk niet (bv. lege bak toont 3 kg) | Iets ligt op de weegschaal of de bak staat scheef. Blijft het: melden (opnieuw kalibreren). |
 | Bestelvoorstel ontbreekt | Werk zoals vroeger en meld het. |
-| Een nieuwe bak of een ander product in een bak | Vraag de filiaalmanager om dit te laten aanpassen (koppeling weegschaal ↔ product). |
+| Een nieuwe bak of een ander product in een bak | Vraag de filiaalmanager om dit te laten aanpassen. De beheerder doet dat in het tabblad ⚙️ *Beheer* (met de beheerderscode). |
 
 ### Waar komen de gegevens vandaan?
 

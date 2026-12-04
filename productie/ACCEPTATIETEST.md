@@ -25,11 +25,12 @@ Prioriteit: **M** = moet slagen voor een *go*; **S** = belangrijk, een fout leid
 | 3 | M | "Hoe laat is de broccoli volgens het systeem leeg?" | Leest het tijdstip én de marge correct af |
 | 4 | M | "Vul bak X bij (echt, met de krat)." | Het dashboard toont het nieuwe gewicht binnen 30 seconden; de status springt naar *In orde* |
 | 5 | M | "Hoeveel paprika moet er morgen besteld worden?" | Vindt het bestelvoorstel en leest de juiste hoeveelheid af |
-| 6 | M | "Je vindt dat de bestelling te hoog is. Wat doe je?" | Weet dat het een **voorstel** is en dat zij/hij beslist (de tool bestelt nooit zelf) |
+| 6 | M | "Je vindt dat de bestelling te hoog is. Pas ze aan en bevestig." | Weet dat het een **voorstel** is en dat zij/hij beslist; past de hoeveelheid aan in *Jouw bestelling*, kiest een reden en bevestigt binnen 1 minuut |
 | 7 | M | "Iemand leunt op de bak. Wat gebeurt er op het scherm?" | Geen vals alarm (ruisfilter); hoogstens een korte schommeling |
 | 8 | S | "Een weegschaal geeft geen gegevens meer. Hoe merk je dat, en wie bel je?" | Ziet *stil gevallen* in het paneel *Kwaliteit van de AI* en noemt de juiste contactpersoon (handleiding/RACI) |
 | 9 | S | "Klopte de bestelling van gisteren?" | Vindt in het paneel *Kwaliteit van de AI* of de bestelling volstond |
 | 10 | S | "Het is een drukke dag (actie, feestdag). Mag je het systeem blind volgen?" | Weet dat de AI drukke dagen onderschat en dat zij/hij zelf extra mag bestellen |
+| 12 | S | De beheerder: "Er komt een nieuwe weegschaal onder de witloof." | Voegt het product toe en koppelt de weegschaal in het tabblad *Beheer*, met de beheerderscode; de bak verschijnt op het dashboard |
 | 11 | S | De filiaalmanager: "Kun je zien hoe snel een medewerker bijvult?" | **Nee**, en de manager weet waarom (AI Act, afspraak; zie AI_ACT.md) |
 
 ## Meetpunten naast de scenario's

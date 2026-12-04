@@ -9,7 +9,10 @@ Volgorde per verzoek:
      Mislukte pogingen tellen mee voor de rate limit: brute force wordt na een minuut
      vanzelf afgeremd.
   4. Rate limit per IP-adres (sliding window van 60 s); 429 bij overschrijden.
-  5. Beveiligingsheaders op elk antwoord: CSP zonder externe bronnen, geen framing,
+  5. Schrijfverzoeken (POST/PUT/...) enkel als JSON (415), hoogstens 8 KB (413) en enkel
+     vanaf het dashboard zelf (403 bij een vreemde Origin of Sec-Fetch-Site): bescherming tegen
+     CSRF, want de browser stuurt de Basic-login automatisch mee, ook vanaf een andere website.
+  6. Beveiligingsheaders op elk antwoord: CSP zonder externe bronnen, geen framing,
      geen MIME-sniffing, geen referrer, geen camera/micro/locatie.
 
 Werkt achter een reverse proxy (Caddy) als uvicorn met --proxy-headers draait,
@@ -49,6 +52,11 @@ HEADERS = [
 ]
 
 
+SCHRIJF_METHODES = {"POST", "PUT", "PATCH", "DELETE"}
+MAX_BODY_BYTES = 8 * 1024
+BEHEER_MAX_FOUTEN = 10          # per IP per minuut, daarna 429 (ook met de juiste code)
+
+
 class RateLimiter:
     def __init__(self):
         self._hits: dict[str, deque] = defaultdict(deque)
@@ -69,6 +77,49 @@ class RateLimiter:
                 for k in [k for k, v in self._hits.items() if not v or v[-1] < nu - 60]:
                     del self._hits[k]
             return True
+
+    def aantal(self, sleutel: str) -> int:
+        """Hoeveel keer `sleutel` de laatste 60 s geteld werd (zonder zelf te tellen)."""
+        nu = time.monotonic()
+        with self._lock:
+            q = self._hits.get(sleutel)
+            return sum(1 for t in q if t >= nu - 60) if q else 0
+
+
+_beheer_fouten = RateLimiter()
+
+
+def controleer_beheer(inst, code: str | None, ip: str) -> tuple[int, str] | None:
+    """Beheerrechten (weegschalen koppelen, producten toevoegen). None = toegelaten, anders (status, uitleg).
+
+    Gescheiden van de gewone login (least privilege): medewerkers bevestigen bestellingen,
+    enkel de beheerder (RACI: GramIQ-team / Lidl IT) wijzigt de configuratie."""
+    if not inst.beheer_wachtwoord:
+        if inst.productie:
+            return 403, "Beheer is uitgeschakeld: stel GRAMIQ_BEHEER_WACHTWOORD in"
+        return None                                   # demo zonder code
+    if _beheer_fouten.aantal(ip) >= BEHEER_MAX_FOUTEN:
+        return 429, "Te veel foute beheerderscodes, probeer over een minuut opnieuw"
+    if code is None or not secrets.compare_digest(code.encode("utf-8", "replace"),
+                                                  inst.beheer_wachtwoord.encode()):
+        _beheer_fouten.toegestaan(ip, 10**9)          # fout tellen
+        log.warning("Foute beheerderscode vanaf %s", ip)
+        return 403, "Beheerderscode vereist of fout"
+    return None
+
+
+def _zelfde_herkomst(headers: dict) -> bool:
+    """Komt een schrijfverzoek van het dashboard zelf (en niet van een andere website)?"""
+    site = headers.get(b"sec-fetch-site")
+    if site is not None and site not in (b"same-origin", b"none"):
+        return False
+    origin = headers.get(b"origin")
+    if origin is not None:
+        host = headers.get(b"x-forwarded-host") or headers.get(b"host") or b""
+        rest = origin.split(b"://", 1)[-1]
+        if origin == b"null" or rest.lower() != host.split(b",")[0].strip().lower():
+            return False
+    return True
 
 
 def _basic_ok(header: bytes | None, gebruiker: str, wachtwoord: str) -> bool:
@@ -129,6 +180,20 @@ class BeveiligingsMiddleware:
                 log.warning("Mislukte login vanaf %s op %s", ip, pad)
             return await _antwoord(stuur_met_headers, 401, b'{"detail":"Login vereist"}',
                                    [(b"www-authenticate", b'Basic realm="GramIQ", charset="UTF-8"')])
+
+        if scope.get("method", "GET").upper() in SCHRIJF_METHODES:
+            if not _zelfde_herkomst(headers):
+                log.warning("Schrijfverzoek van een andere herkomst geweigerd (%s, %s)", ip, pad)
+                return await _antwoord(stuur_met_headers, 403, b'{"detail":"Enkel vanaf het dashboard zelf"}')
+            soort = headers.get(b"content-type", b"").split(b";")[0].strip().lower()
+            if soort != b"application/json":
+                return await _antwoord(stuur_met_headers, 415, b'{"detail":"Enkel application/json"}')
+            try:
+                lengte = int(headers.get(b"content-length", b"0"))
+            except ValueError:
+                lengte = MAX_BODY_BYTES + 1
+            if lengte > MAX_BODY_BYTES or b"chunked" in headers.get(b"transfer-encoding", b""):
+                return await _antwoord(stuur_met_headers, 413, b'{"detail":"Verzoek te groot"}')
 
         return await self.app(scope, receive, stuur_met_headers)
 

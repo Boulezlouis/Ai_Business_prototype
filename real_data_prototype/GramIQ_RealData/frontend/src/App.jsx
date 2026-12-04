@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import AiLab from './AiLab.jsx';
+import Beheer from './Beheer.jsx';
+import { schrijf } from './schrijf.js';
 
 // Leeg = hetzelfde adres als het dashboard (de backend serveert het, of de Vite-proxy bij npm run dev).
 // Een andere backend kiezen kan met VITE_API_URL, bv. VITE_API_URL=http://192.168.0.10:8000 npm run dev
@@ -73,7 +75,59 @@ function BakKaart({ id, info, geselecteerd, onClick }) {
   );
 }
 
-function BestelPaneel({ data }) {
+// Menselijk toezicht: de AI stelt voor, de medewerker bevestigt of past aan (met een reden).
+function BevestigCel({ id, b, redenen, onBevestigd }) {
+  const [kg, setKg] = useState(String(b.bevestigd?.besteld_kg ?? b.bestel_kg));
+  const [reden, setReden] = useState(b.bevestigd?.reden || '');
+  const [bewerk, setBewerk] = useState(!b.bevestigd);
+  const [bezig, setBezig] = useState(false);
+  const [fout, setFout] = useState(null);
+  const waarde = parseFloat(kg.replace(',', '.'));
+  const afwijking = Number.isFinite(waarde) && Math.abs(waarde - b.bestel_kg) > Math.max(0.5, 0.1 * b.bestel_kg);
+
+  if (b.bevestigd && !bewerk) {
+    const r = b.bevestigd.reden;
+    return (
+      <div style={{ textAlign: 'left' }}>
+        <span style={{ color: '#27ae60', fontWeight: 700 }}>✓ {b.bevestigd.besteld_kg} kg</span>
+        {r && <span style={{ color: '#7f8c8d', fontSize: '.8rem' }}> · {redenen?.[r] || r}</span>}
+        <button className="lab-knop" style={{ marginLeft: '8px', padding: '3px 8px' }} onClick={() => setBewerk(true)}>Wijzig</button>
+        <div style={{ color: '#95a5a6', fontSize: '.75rem' }}>bevestigd {b.bevestigd.bevestigd_op.slice(11, 16)}</div>
+      </div>
+    );
+  }
+
+  const bevestig = async (e) => {
+    e.preventDefault();
+    setBezig(true); setFout(null);
+    try {
+      await schrijf(API, 'POST', `/api/bestelling/${id}`, { besteld_kg: waarde, reden: afwijking ? reden || null : null });
+      setBewerk(false);
+      onBevestigd();
+    } catch (err) {
+      setFout(err.message);
+    } finally {
+      setBezig(false);
+    }
+  };
+
+  return (
+    <form onSubmit={bevestig} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', justifyContent: 'flex-end' }}>
+      <input type="number" min="0" max="1000" step="0.1" required value={kg} onChange={(e) => setKg(e.target.value)}
+        aria-label={`Bestelling bak ${id} in kg`} className="lab-tijd" style={{ width: '80px' }} /> kg
+      {afwijking && (
+        <select required value={reden} onChange={(e) => setReden(e.target.value)} className="lab-tijd" aria-label={`Reden afwijking bak ${id}`}>
+          <option value="">Waarom anders?</option>
+          {Object.entries(redenen || {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      )}
+      <button className="lab-knop accent" type="submit" disabled={bezig || !Number.isFinite(waarde)}>Bevestig</button>
+      {fout && <div style={{ flexBasis: '100%', color: '#c0392b', fontSize: '.8rem', textAlign: 'right' }}>{fout}</div>}
+    </form>
+  );
+}
+
+function BestelPaneel({ data, onBevestigd }) {
   if (!data) return null;
   if (!data.beschikbaar) {
     return (
@@ -90,6 +144,8 @@ function BestelPaneel({ data }) {
       <p style={{ margin: '0 0 20px 0', color: '#7f8c8d', fontSize: '0.9rem' }}>
         Berekend om 4u 's ochtends met de verkopen tot en met gisteren. Bestelling = hoeveelheid die op
         {' '}{Math.round((data.kwantiel || 0.8) * 100)}% van de dagen volstaat, plus het normale verlies (bederf).
+        {' '}<strong>GramIQ bestelt zelf niets:</strong> jij bevestigt of past aan. Wijk je meer dan 10% af, kies dan waarom
+        (zo leert GramIQ bv. welke feestdagen het mist).
       </p>
       {rijen.length === 0 ? (
         <div style={{ color: '#95a5a6' }}>Wachten op metingen…</div>
@@ -105,6 +161,7 @@ function BestelPaneel({ data }) {
                 <th style={{ padding: '8px' }}>Inkoopprijs</th>
                 <th style={{ padding: '8px' }}>Kost</th>
                 <th style={{ padding: '8px', minWidth: '180px' }}>Verkocht tot {data.tijd}</th>
+                <th style={{ padding: '8px', minWidth: '230px' }}>Jouw bestelling</th>
               </tr>
             </thead>
             <tbody>
@@ -126,6 +183,9 @@ function BestelPaneel({ data }) {
                         <span>{b.verkocht_tot_nu_kg} kg</span>
                       </div>
                     </td>
+                    <td style={{ padding: '8px' }}>
+                      <BevestigCel key={`${data.datum}-${id}`} id={id} b={b} redenen={data.redenen} onBevestigd={onBevestigd} />
+                    </td>
                   </tr>
                 );
               })}
@@ -134,6 +194,7 @@ function BestelPaneel({ data }) {
               <tr style={{ textAlign: 'right', color: '#2c3e50' }}>
                 <td colSpan={5} style={{ padding: '8px' }}>Totaal inkoop</td>
                 <td style={{ padding: '8px', fontWeight: 700 }}>¥{totaal.toFixed(2)}</td>
+                <td />
                 <td />
               </tr>
             </tfoot>
@@ -167,6 +228,7 @@ function AiKwaliteit({ data }) {
   const l = data.leeg_model || {};
   const b = data.bestelmodel || {};
   const dq = data.datakwaliteit || {};
+  const mt = data.menselijk_toezicht || {};
   const pct = (x) => (x == null ? '–' : `${Math.round(100 * x)}%`);
   const blok = (titel, st, regels) => {
     const k = AIOPS_STATUS[st] || AIOPS_STATUS.onvoldoende_data;
@@ -210,6 +272,11 @@ function AiKwaliteit({ data }) {
           ['Geweigerd (ongeldig)', dq.geweigerd || 0],
           ['Stil gevallen', dq.stille_weegschalen?.length ? dq.stille_weegschalen.join(', ') : 'geen'],
         ])}
+        {blok('🧑 Medewerkers beslissen', mt.status, [
+          ['Bestellingen bevestigd', mt.bevestigd ?? 0],
+          ['Voorstel aangepast', pct(mt.aangepast_pct)],
+          ['Meest gegeven reden', Object.keys(mt.redenen || {})[0]?.replaceAll('_', ' ') || '–'],
+        ])}
       </div>
     </div>
   );
@@ -238,10 +305,11 @@ function App() {
   const [bestelling, setBestelling] = useState(null);
   const [status, setStatus] = useState(undefined);
   const [aiops, setAiops] = useState(null);
-  const [tab, setTab] = useState(window.location.hash === '#lab' ? 'lab' : 'live');
+  const tabUitHash = () => ({ '#lab': 'lab', '#beheer': 'beheer' })[window.location.hash] || 'live';
+  const [tab, setTab] = useState(tabUitHash);
 
   useEffect(() => {
-    const kies = () => setTab(window.location.hash === '#lab' ? 'lab' : 'live');
+    const kies = () => setTab(tabUitHash());
     window.addEventListener('hashchange', kies);
     return () => window.removeEventListener('hashchange', kies);
   }, []);
@@ -253,8 +321,9 @@ function App() {
     return () => clearInterval(i);
   }, []);
 
+  const haalBestelling = () => fetch(`${API}/api/bestelling`).then(r => r.json()).then(setBestelling).catch(() => {});
   useEffect(() => {
-    const haal = () => fetch(`${API}/api/bestelling`).then(r => r.json()).then(setBestelling).catch(() => {});
+    const haal = haalBestelling;
     haal();
     const i = setInterval(haal, 5000);
     return () => clearInterval(i);
@@ -302,10 +371,11 @@ function App() {
         <nav className="tabs" aria-label="Onderdelen">
           <a href="#live" aria-current={tab === 'live' ? 'page' : undefined}>📡 Live winkel</a>
           <a href="#lab" aria-current={tab === 'lab' ? 'page' : undefined}>🧪 AI-lab: probeer zelf</a>
+          <a href="#beheer" aria-current={tab === 'beheer' ? 'page' : undefined}>⚙️ Beheer</a>
         </nav>
       </header>
 
-      {tab === 'lab' ? <AiLab api={API} /> : <>
+      {tab === 'lab' ? <AiLab api={API} /> : tab === 'beheer' ? <Beheer api={API} /> : <>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '20px', marginBottom: '40px' }}>
         {Object.keys(bakken).length === 0 ? (
@@ -342,7 +412,7 @@ function App() {
         </div>
       </div>
 
-      <BestelPaneel data={bestelling} />
+      <BestelPaneel data={bestelling} onBevestigd={haalBestelling} />
 
       <AiKwaliteit data={aiops} />
 

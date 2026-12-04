@@ -11,6 +11,11 @@ Overzicht (zie ook productie/TECHNISCH.md):
 
     GRAMIQ_DASHBOARD_GEBRUIKER / GRAMIQ_DASHBOARD_WACHTWOORD
                             login (HTTP Basic) voor dashboard en API. Verplicht in productie.
+    GRAMIQ_BEHEER_WACHTWOORD
+                            beheerderscode voor wijzigingen aan weegschalen en producten
+                            (header X-GramIQ-Beheer). Medewerkers kunnen met de gewone login
+                            enkel lezen en bestellingen bevestigen. Leeg in demo = geen code
+                            nodig; leeg in productie = beheer UIT (fail closed). Minstens 12 tekens.
     GRAMIQ_CORS_ORIGINS     komma-lijst van toegelaten origins (standaard: geen, het
                             dashboard draait op hetzelfde adres en heeft CORS niet nodig).
     GRAMIQ_DOCS             1/0: /docs en /openapi.json tonen (standaard 1 in demo, 0 in productie).
@@ -63,6 +68,7 @@ class Instellingen:
     modus: str = "demo"
     dashboard_gebruiker: str | None = None
     dashboard_wachtwoord: str | None = None
+    beheer_wachtwoord: str | None = None
     cors_origins: list[str] = field(default_factory=list)
     docs: bool = True
     rate_limit_per_min: int = 1200
@@ -97,6 +103,10 @@ class Instellingen:
             p.append("GRAMIQ_DASHBOARD_GEBRUIKER en GRAMIQ_DASHBOARD_WACHTWOORD zijn niet ingesteld")
         elif len(self.dashboard_wachtwoord or "") < 12:
             p.append("GRAMIQ_DASHBOARD_WACHTWOORD moet minstens 12 tekens hebben")
+        if self.beheer_wachtwoord and len(self.beheer_wachtwoord) < 12:
+            p.append("GRAMIQ_BEHEER_WACHTWOORD moet minstens 12 tekens hebben")
+        elif self.beheer_wachtwoord and self.beheer_wachtwoord == self.dashboard_wachtwoord:
+            p.append("GRAMIQ_BEHEER_WACHTWOORD mag niet gelijk zijn aan het dashboardwachtwoord")
         if not (self.mqtt_gebruiker and self.mqtt_wachtwoord):
             p.append("MQTT_GEBRUIKER en MQTT_WACHTWOORD zijn niet ingesteld (broker zonder login)")
         if not self.mqtt_tls:
@@ -118,6 +128,7 @@ def laad() -> Instellingen:
         modus=modus,
         dashboard_gebruiker=os.environ.get("GRAMIQ_DASHBOARD_GEBRUIKER") or None,
         dashboard_wachtwoord=os.environ.get("GRAMIQ_DASHBOARD_WACHTWOORD") or None,
+        beheer_wachtwoord=os.environ.get("GRAMIQ_BEHEER_WACHTWOORD") or None,
         cors_origins=origins,
         docs=_bool("GRAMIQ_DOCS", not prod),
         rate_limit_per_min=_int("GRAMIQ_RATE_LIMIT", 1200),

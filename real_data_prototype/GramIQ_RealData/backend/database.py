@@ -12,6 +12,11 @@ Eén bestand (standaard data/gramiq.db) met deze tabellen:
     bestel_evaluaties    AI-Ops: bestelvoorstel van een dag naast de echte verkoop
     geweigerde_berichten audit: aantal MQTT-berichten per minuut die de invoercontrole
                          niet doorstonden (enkel reden + topic, nooit de inhoud)
+    bestellingen         bestelling zoals een medewerker ze bevestigde, naast het AI-voorstel
+                         (menselijk toezicht, AI Act). Een afwijking krijgt een reden uit een
+                         vaste lijst: geen vrije tekst, dus ook geen persoonsgegevens
+    wijzigingen          audit: wie-loze log van elke wijziging aan producten en weegschalen
+                         (gedeelde filiaallogin, bewust geen gebruikers: zie productie/AI_ACT.md)
 
 Er staan geen persoonsgegevens in: een weegschaal meet groenten, geen mensen.
 
@@ -32,7 +37,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-SCHEMA_VERSIE = 2
+SCHEMA_VERSIE = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS producten (
@@ -42,7 +47,8 @@ CREATE TABLE IF NOT EXISTS producten (
     stuk_sd_gram       REAL    NOT NULL DEFAULT 0,
     capaciteit_gram    REAL    NOT NULL CHECK (capaciteit_gram > 0),
     per_tros           INTEGER NOT NULL DEFAULT 0,
-    ai_code            INTEGER          -- productcode in het AI-model (NULL = niet getraind)
+    ai_code            INTEGER,         -- productcode in het AI-model (NULL = niet getraind)
+    kassa_code         INTEGER          -- artikelcode in de kassa-export (bestelmodel); NULL = geen
 );
 
 CREATE TABLE IF NOT EXISTS weegschalen (
@@ -114,6 +120,25 @@ CREATE TABLE IF NOT EXISTS geweigerde_berichten (
     PRIMARY KEY (minuut, reden, topic)
 );
 
+-- menselijk toezicht: de AI stelt voor, een medewerker beslist (één rij per bak per dag)
+CREATE TABLE IF NOT EXISTS bestellingen (
+    datum          TEXT NOT NULL,                 -- 'YYYY-MM-DD'
+    weegschaal_id  TEXT NOT NULL,
+    product_id     INTEGER REFERENCES producten(id) ON DELETE SET NULL,
+    voorstel_kg    REAL NOT NULL,                 -- wat de AI voorstelde
+    besteld_kg     REAL NOT NULL CHECK (besteld_kg >= 0),
+    reden          TEXT,                          -- code uit main.REDENEN, verplicht bij afwijking
+    bevestigd_op   TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    PRIMARY KEY (datum, weegschaal_id)
+);
+
+CREATE TABLE IF NOT EXISTS wijzigingen (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    tijdstip  TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    actie     TEXT NOT NULL,
+    details   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS schema_info (
     sleutel TEXT PRIMARY KEY,
     waarde  TEXT
@@ -135,9 +160,17 @@ class Database:
         self._stop = threading.Event()
         with self.verbinding() as con:
             con.executescript(SCHEMA)
+            self._migreer(con)
             con.execute("INSERT OR REPLACE INTO schema_info VALUES ('versie', ?)", (str(SCHEMA_VERSIE),))
         self._schrijver = threading.Thread(target=self._schrijf_lus, name="db-schrijver", daemon=True)
         self._schrijver.start()
+
+    @staticmethod
+    def _migreer(con: sqlite3.Connection):
+        """Oudere databases bijwerken (CREATE TABLE IF NOT EXISTS voegt geen kolommen toe)."""
+        kolommen = {r[1] for r in con.execute("PRAGMA table_info(producten)")}
+        if "kassa_code" not in kolommen:
+            con.execute("ALTER TABLE producten ADD COLUMN kassa_code INTEGER")
 
     # ------------------------------------------------------------ verbinding
     def _open(self) -> sqlite3.Connection:
@@ -170,16 +203,23 @@ class Database:
                 return False
             for bak_id, p in producten.items():
                 cur = con.execute(
-                    "INSERT INTO producten (naam, stuk_gewicht_gram, stuk_sd_gram, capaciteit_gram, per_tros, ai_code) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO producten (naam, stuk_gewicht_gram, stuk_sd_gram, capaciteit_gram, per_tros, ai_code, "
+                    "kassa_code) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (p["naam"], p["stuk_gewicht"], p.get("stuk_sd", 0), p["capaciteit"],
-                     int(bool(p.get("tros"))), product_codes.get(bak_id)),
+                     int(bool(p.get("tros"))), product_codes.get(bak_id), p.get("item_code")),
                 )
                 con.execute(
                     "INSERT OR IGNORE INTO weegschalen (id, naam, product_id) VALUES (?, ?, ?)",
                     (bak_id, f"Bak {bak_id}", cur.lastrowid),
                 )
             return True
+
+    def vul_kassa_codes(self, producten: dict):
+        """Database van vóór schema 3: de kassacode van de standaardproducten invullen."""
+        with self.verbinding() as con:
+            for p in producten.values():
+                con.execute("UPDATE producten SET kassa_code = ? WHERE naam = ? AND kassa_code IS NULL",
+                            (p.get("item_code"), p["naam"]))
 
     # ---------------------------------------------------------- configuratie
     def weegschaal_config(self) -> dict:
@@ -188,7 +228,7 @@ class Database:
             rijen = con.execute(
                 """SELECT w.id AS weegschaal_id, w.naam AS weegschaal_naam, w.tarra_gram, w.actief,
                           p.id AS product_id, p.naam, p.stuk_gewicht_gram, p.stuk_sd_gram,
-                          p.capaciteit_gram, p.per_tros, p.ai_code
+                          p.capaciteit_gram, p.per_tros, p.ai_code, p.kassa_code
                    FROM weegschalen w LEFT JOIN producten p ON p.id = w.product_id"""
             ).fetchall()
         return {r["weegschaal_id"]: dict(r) for r in rijen}
@@ -214,6 +254,88 @@ class Database:
                    ORDER BY w.id""")]
 
     # -------------------------------------------------------------- schrijven
+    # ------------------------------------------------------------- beheer
+    def product(self, product_id: int) -> dict | None:
+        with self.verbinding() as con:
+            r = con.execute("SELECT * FROM producten WHERE id = ?", (product_id,)).fetchone()
+        return dict(r) if r else None
+
+    def product_toevoegen(self, naam: str, stuk_gewicht: float, stuk_sd: float, capaciteit: float,
+                          per_tros: bool, kassa_code: int | None, ai_code: int | None) -> dict:
+        """Nieuw product; sqlite3.IntegrityError als de naam al bestaat."""
+        with self.verbinding() as con:
+            cur = con.execute(
+                "INSERT INTO producten (naam, stuk_gewicht_gram, stuk_sd_gram, capaciteit_gram, per_tros, ai_code, "
+                "kassa_code) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (naam, stuk_gewicht, stuk_sd, capaciteit, int(per_tros), ai_code, kassa_code))
+            nieuw_id = cur.lastrowid
+        return self.product(nieuw_id)
+
+    def weegschaal_bijwerken(self, weegschaal_id: str, velden: dict) -> dict | None:
+        """Werk naam, product_id, tarra_gram en/of actief bij. None als de weegschaal niet bestaat."""
+        toegelaten = {"naam", "product_id", "tarra_gram", "actief"}
+        velden = {k: v for k, v in velden.items() if k in toegelaten}
+        with self.verbinding() as con:
+            if con.execute("SELECT 1 FROM weegschalen WHERE id = ?", (weegschaal_id,)).fetchone() is None:
+                return None
+            for k, v in velden.items():   # kolomnamen komen uit de vaste lijst hierboven, nooit uit invoer
+                con.execute(f"UPDATE weegschalen SET {k} = ? WHERE id = ?", (v, weegschaal_id))  # nosec B608
+            r = con.execute(
+                """SELECT w.*, p.naam AS product_naam FROM weegschalen w
+                   LEFT JOIN producten p ON p.id = w.product_id WHERE w.id = ?""", (weegschaal_id,)).fetchone()
+        return dict(r)
+
+    def bevestig_bestelling(self, datum: str, weegschaal_id: str, product_id: int | None, voorstel_kg: float,
+                            besteld_kg: float, reden: str | None) -> dict:
+        """Opslaan (of op dezelfde dag overschrijven) wat de medewerker bestelt."""
+        with self.verbinding() as con:
+            con.execute(
+                """INSERT INTO bestellingen (datum, weegschaal_id, product_id, voorstel_kg, besteld_kg, reden)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT (datum, weegschaal_id) DO UPDATE SET
+                     product_id = excluded.product_id, voorstel_kg = excluded.voorstel_kg,
+                     besteld_kg = excluded.besteld_kg, reden = excluded.reden,
+                     bevestigd_op = datetime('now', 'localtime')""",
+                (datum, weegschaal_id, product_id, voorstel_kg, besteld_kg, reden))
+            r = con.execute("SELECT * FROM bestellingen WHERE datum = ? AND weegschaal_id = ?",
+                            (datum, weegschaal_id)).fetchone()
+        return dict(r)
+
+    def bestellingen_van(self, datum: str) -> dict:
+        with self.verbinding() as con:
+            return {r["weegschaal_id"]: dict(r) for r in
+                    con.execute("SELECT * FROM bestellingen WHERE datum = ?", (datum,))}
+
+    def bestelling_samenvatting(self, dagen: int) -> dict:
+        """AI-Ops: hoe vaak volgen de medewerkers het voorstel, en waarom niet?
+
+        Aangepast = meer dan 0,5 kg en meer dan 10% naast het voorstel (zelfde grens als main.afwijking_groot)."""
+        with self.verbinding() as con:
+            laatste = con.execute("SELECT MAX(datum) FROM bestellingen").fetchone()[0]
+            if laatste is None:
+                return {"bevestigd": 0, "aangepast": 0, "aangepast_pct": None,
+                        "gem_afwijking_kg": None, "redenen": {}}
+            van = _dagen_terug(laatste + " 00:00:00", dagen)[:10]
+            r = con.execute(
+                """SELECT COUNT(*) n, SUM(ABS(besteld_kg - voorstel_kg) > MAX(0.5, 0.1 * voorstel_kg)) aangepast, AVG(besteld_kg - voorstel_kg) afw
+                   FROM bestellingen WHERE datum > ?""", (van,)).fetchone()
+            redenen = {rd: n for rd, n in con.execute(
+                """SELECT reden, COUNT(*) FROM bestellingen WHERE datum > ? AND reden IS NOT NULL
+                   GROUP BY reden ORDER BY 2 DESC""", (van,))}
+        return {"bevestigd": r["n"], "aangepast": r["aangepast"] or 0,
+                "aangepast_pct": round((r["aangepast"] or 0) / r["n"], 3) if r["n"] else None,
+                "gem_afwijking_kg": round(r["afw"], 2) if r["afw"] is not None else None,
+                "redenen": redenen, "van": van, "tot": laatste}
+
+    def log_wijziging(self, actie: str, details: str):
+        with self.verbinding() as con:
+            con.execute("INSERT INTO wijzigingen (actie, details) VALUES (?, ?)", (actie, details[:1000]))
+
+    def wijzigingen(self, limiet: int = 50) -> list[dict]:
+        with self.verbinding() as con:
+            return [dict(r) for r in con.execute(
+                "SELECT * FROM wijzigingen ORDER BY id DESC LIMIT ?", (limiet,))]
+
     def bewaar_meting(self, weegschaal_id, product_id, tijdstip, ruw, gefilterd, pct_vol, stuks):
         self._wachtrij.put(("meting", (weegschaal_id, product_id, tijdstip, ruw, gefilterd, pct_vol, stuks)))
 

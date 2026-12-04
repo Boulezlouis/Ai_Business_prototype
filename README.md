@@ -121,7 +121,7 @@ De weegschalen zelf zijn nog gesimuleerd. Wat echt is en wat aangenomen staat in
 
 Het prototype is klaargemaakt voor een pilot in één echt filiaal: MQTT met login, TLS en rechten
 per weegschaal, strikte invoercontrole, login op het dashboard, AI-Ops-monitoring, back-ups,
-118 geautomatiseerde tests (+ performantie) en een Docker-opstelling voor de winkel-pc.
+149 geautomatiseerde tests (+ performantie) en een Docker-opstelling voor de winkel-pc.
 Alles staat in **[productie/](productie/README.md)**: testplan, infrastructuur en kosten, SLA,
 beveiliging en AVG, AI Act, technische documentatie, gebruikershandleiding, RACI en AI-Ops.
 

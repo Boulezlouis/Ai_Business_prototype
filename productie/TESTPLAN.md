@@ -6,7 +6,7 @@ in CI (`.github/workflows/tests.yml`) bij elke push. Een rode build betekent: ni
 
 ```bash
 cd real_data_prototype/GramIQ_RealData
-python -m pytest                    # functioneel + security + regressie + AI-Ops + onderhoud (118 tests, ~20 s)
+python -m pytest                    # functioneel + security + regressie + AI-Ops + onderhoud (149 tests, ~20 s)
 python -m pytest -m performance     # performantie (9 tests, ~1 min)
 python tests/belastingstest.py      # belastingstest tegen een draaiende installatie
 ```
@@ -39,7 +39,11 @@ python tests/belastingstest.py      # belastingstest tegen een draaiende install
 | Datalek: wachtwoorden in de API | MQTT-wachtwoord in `/api/status` | ✅ niet aanwezig |
 | API-documentatie publiek | `/docs`, `/redoc`, `/openapi.json` in productie | ✅ 404 |
 | Foute invoer op de API geeft een stacktrace | 14 foute parameters (`../`, SQL, NaN, negatief, te lang) | ✅ altijd 4xx |
-| Onveilig opstarten in productie | geen login, kort wachtwoord, CORS `*`, geen TLS, `file://`-webhook | ✅ backend weigert te starten |
+| Onveilig opstarten in productie | geen login, kort wachtwoord, CORS `*`, geen TLS, `file://`-webhook, korte of hergebruikte beheerderscode | ✅ backend weigert te starten |
+| Andere website bevestigt een bestelling via de browser van een medewerker (CSRF) | vreemde `Origin`, `Origin: null`, `Sec-Fetch-Site: cross-site`, HTML-formulier (form-data) | ✅ 403 / 415 |
+| Medewerker of indringer met de filiaallogin koppelt weegschalen om | beheerroute zonder of met foute beheerderscode; productie zonder code | ✅ 403 (beheer uit in productie zonder code) |
+| Brute force op de beheerderscode | 10 foute codes | ✅ daarna 429, ook met de juiste code |
+| Mass assignment en foute invoer bij schrijven | onbekende velden (`id`, `ai_code`, `bak_id`), negatief, `NaN`, `Infinity`, tekst, `<script>`, SQL in de productnaam, vrije tekst als reden, > 8 KB | ✅ 422 / 413, nooit 500 (de `NaN`-test vond een crash: FastAPI stuurde de foute invoer terug in de foutmelding; nu eigen foutafhandeling zonder echo) |
 
 ### 1.2 Scans (in CI)
 

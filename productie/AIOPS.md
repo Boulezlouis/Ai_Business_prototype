@@ -17,6 +17,7 @@ weekrapport: `python ops/onderhoud.py rapport`.
 | **"Zeker gemist"** | Het personeel vulde bij terwijl er nog voorraad lag, maar de bovengrens van de marge was al voorbij: de AI riep zeker te vroeg *leeg*. Nodig omdat bakken meestal bijgevuld worden vóór ze echt leeg zijn (uitkomst onbekend = *gecensureerd*) | zo laag mogelijk |
 | **Bestelling volstond?** | Na elke dag: was de veilige hoeveelheid ≥ de echte verkoop? Plus de fout in kg | 78% van de dagen, 4,7 kg |
 | **Datakwaliteit** | Aantal aanvaarde en geweigerde berichten per reden; weegschalen die > 2 min niets sturen | ≥ 95% aanvaard |
+| **Menselijk toezicht** | Hoe vaak passen de medewerkers het bestelvoorstel aan (> 0,5 kg én > 10%), met welke reden? Enkel totalen, nooit per persoon | zo laag mogelijk; de redenen tonen wat het model mist (bv. feestdagen) |
 | **Drift** | Hoe vaak het model buiten zijn comfortzone werkt: dag ≥ 2× drukker dan normaal (de bekende zwakte: feestdagen), voorspelling afgekapt op de horizon | |
 
 ## Drempels en alarmen
@@ -30,6 +31,8 @@ echt leeg; ≥ 7 dagen voor de bestelling), anders *onvoldoende data* en geen va
 | 🟠 waarschuwing | fout > 1,2× test (60 min) of dekking < 75% | < 70% | > 20% van de voorspellingen op een dag die 2× drukker is |
 | 🔴 alarm | fout > 1,5× test (75 min), dekking < 65%, of **niet meer beter dan de simpele regel** | < 60% | > 5% geweigerd, of een weegschaal stil |
 
+Menselijk toezicht (≥ 14 bevestigde bestellingen): 🟠 waarschuwing als meer dan de helft van de voorstellen aangepast wordt.
+
 Bij elke overgang naar een hogere status: een logregel (WARNING) en, met `GRAMIQ_ALARM_WEBHOOK`, een
 bericht in het Teams- of Slack-kanaal van de beheerder. De backend controleert dit elke minuut, ook als
 niemand naar het dashboard kijkt.
@@ -42,6 +45,7 @@ niemand naar het dashboard kijkt.
 | Veel geweigerde berichten | Reden in `/api/aiops` → `geweigerd_per_reden`. `gewicht_buiten_bereik` bij één bak = defect of kalibratie; `topic_bak_verschilt` of mislukte logins = **mogelijk misbruik** | Defect: leverancier. Misbruik: P1-beveiligingsincident, DPO |
 | Dag veel drukker dan normaal | Feestdag, actie, evenement in de buurt? | Medewerkers verwittigen: zelf extra bestellen. Datum noteren voor de feestdagenkalender van het model |
 | Bestelling volstond te weinig | Eén drukke periode of structureel? `per_bak` in het rapport | Structureel: hertrainen naar voren halen; tijdelijk de zekerheid verhogen (90% i.p.v. 80%, fase 2 punt ⑥) |
+| Medewerkers passen het voorstel vaak aan | Welke reden? `menselijk_toezicht.redenen` in `/api/aiops` | *feestdag of actie*: datums noteren voor de feestdagenkalender en hertrainen. *Voorraad magazijn*: voorraad meenemen in het model (backlog). Zonder duidelijke reden: vertrouwen bespreken in de opleiding |
 | Leeg-model slechter dan de simpele regel | Gewijzigd assortiment, andere bakgrootte, kalibratie? | Productgegevens nakijken (stukgewicht, capaciteit); hertrainen; tot dan toont het dashboard de marge, de medewerker beslist |
 
 ## Hertrainen: wanneer en hoe

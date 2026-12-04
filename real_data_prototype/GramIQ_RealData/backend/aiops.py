@@ -26,6 +26,10 @@ uitkomst, hoe goed de voorspellingen waren:
 4. Drift: hoe vaak het model buiten zijn comfortzone werkt (veel drukker dan normaal,
    voorspelling afgekapt op de horizon). Drukke dagen zijn de bekende zwakte.
 
+5. Menselijk toezicht: hoe vaak passen de medewerkers het bestelvoorstel aan, en waarom?
+   Vaak aanpassen = het voorstel klopt niet (of wordt niet vertrouwd). De redenen
+   (bv. 'feestdag of actie') tonen wat het model mist. Enkel totalen, nooit per persoon.
+
 Drempels (rollend venster van 7 dagen, enkel met genoeg waarnemingen):
     waarschuwing  fout > 1,2 x testfout  of  dekking marge < 75%  of  volstond < 70%
     alarm         fout > 1,5 x testfout  of  dekking marge < 65%  of  volstond < 60%
@@ -54,6 +58,7 @@ STIL_NA_S = 120         # weegschaal stil als er 2 minuten (echte tijd) niets bi
 MIN_WAARNEMINGEN = 30   # minder voorspellingen geëvalueerd = nog geen oordeel
 MIN_LEEG_MOMENTEN = 5   # en minstens zoveel keer echt leeg (anders telt één toevallige dag te zwaar)
 MIN_DAGEN = 7
+MIN_BEVESTIGD = 14      # bevestigde bestellingen nodig voor een oordeel over het menselijk toezicht
 VENSTER_DAGEN = 7
 
 NIVEAU = {"ok": 0, "onvoldoende_data": 0, "waarschuwing": 1, "alarm": 2}
@@ -161,6 +166,7 @@ class AiMonitor:
     def rapport(self) -> dict:
         leeg = self.db.ai_evaluatie_samenvatting(VENSTER_DAGEN)
         bestel = self.db.bestel_evaluatie_samenvatting(VENSTER_DAGEN)
+        mens = self.db.bestelling_samenvatting(VENSTER_DAGEN)
         with self._lock:
             nu = time.time()
             stil = sorted(b for b, t in self.laatst_ontvangen.items() if nu - t > STIL_NA_S)
@@ -191,7 +197,16 @@ class AiMonitor:
                            "is dan normaal: de bestelling is mogelijk te klein (feestdag of actie?)")
             s_dq = max(s_dq, "waarschuwing", key=NIVEAU.get)
 
-        totaal = max((s_leeg, s_bestel, s_dq), key=lambda s: NIVEAU[s])
+        s_mens = "onvoldoende_data"
+        if mens["bevestigd"] >= MIN_BEVESTIGD:
+            s_mens = "ok"
+            if mens["aangepast_pct"] > 0.5:
+                s_mens = "waarschuwing"
+                top = next(iter(mens["redenen"]), None)
+                alarmen.append(f"Medewerkers passen {100 * mens['aangepast_pct']:.0f}% van de bestelvoorstellen aan"
+                               + (f" (meest: {top})" if top else "") + ": voorstel of vertrouwen nakijken")
+
+        totaal = max((s_leeg, s_bestel, s_dq, s_mens), key=lambda s: NIVEAU[s])
         self._meld_overgang(totaal, alarmen)
         return {
             "status": totaal, "venster_dagen": VENSTER_DAGEN, "alarmen": alarmen,
@@ -199,6 +214,7 @@ class AiMonitor:
                            "zeker_gemist_pct": round(100 * gemist / (gecens + leeg["n"]), 1) if gecens + leeg["n"] else None,
                            "referentie_test": self.ref_leeg},
             "bestelmodel": {**bestel, "status": s_bestel, "referentie_test": self.ref_bestel},
+            "menselijk_toezicht": {**mens, "status": s_mens},
             "datakwaliteit": {**dq, "status": s_dq},
             "drift": {"voorspellingen": n, "pct": drift_pct},
         }

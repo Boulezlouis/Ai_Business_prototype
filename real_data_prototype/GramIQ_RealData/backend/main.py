@@ -8,15 +8,24 @@ Beveiliging (zie productie/BEVEILIGING_PRIVACY_AVG.md):
   * MQTT met login + TLS (config.py), de broker beperkt elke weegschaal tot haar eigen topic
   * HTTP: login, rate limit, beveiligingsheaders, /docs uit in productie (beveiliging.py)
   * geen bestandspaden of gebruikersnamen in API-antwoorden
+  * schrijven kan enkel via JSON vanaf het dashboard zelf (CSRF); weegschalen koppelen en
+    producten toevoegen vraagt bovendien de beheerderscode (least privilege)
+Menselijk toezicht: de AI stelt een bestelling voor, een medewerker bevestigt of past aan
+(POST /api/bestelling/{bak}); een afwijking krijgt een reden uit een vaste lijst.
 AI-Ops: aiops.py vergelijkt elke voorspelling met wat er echt gebeurde (/api/aiops).
 """
-from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
 from fastapi.middleware.cors import CORSMiddleware
 import paho.mqtt.client as mqtt
 import atexit
 import json
 import math
 import os
+import sqlite3
 import ssl
 import sys
 import threading
@@ -39,7 +48,7 @@ from weegschaal_model import OPENING_UUR, PRODUCT_CODE, PRODUCTEN, SLUITING_UUR,
 from database import Database  # noqa: E402
 import config as instellingen  # noqa: E402  (niet "config": die naam is de weegschaalconfig)
 from aiops import AiMonitor  # noqa: E402
-from beveiliging import BeveiligingsMiddleware  # noqa: E402
+from beveiliging import BeveiligingsMiddleware, controleer_beheer  # noqa: E402
 from validatie import Meting, OngeldigBericht, valideer  # noqa: E402
 
 VERSIE = "1.0.0-mvp"
@@ -66,6 +75,14 @@ if INST.cors_origins:
                        allow_methods=["GET"], allow_headers=["Authorization"])
 # login, rate limit, beveiligingsheaders, /docs uit in productie (als laatste = buitenste laag)
 app.add_middleware(BeveiligingsMiddleware, inst=INST)
+
+
+@app.exception_handler(RequestValidationError)
+async def ongeldige_invoer(_request, exc):
+    """422 zonder de ingestuurde waarde terug te sturen: standaard echoot FastAPI de invoer, wat bij
+    NaN/Infinity een crash (500) gaf en bij andere invoer onnodig gegevens terugkaatst."""
+    fouten = [{"veld": ".".join(str(x) for x in e.get("loc", ())), "fout": e.get("msg", "")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": fouten})
 
 # ---------------------------------------------------------------- AI-model
 # laad_pakket gebruikt de draagbare JSON-versie (werkt met elke scikit-learn-versie)
@@ -106,6 +123,7 @@ except Exception as e:
 db = Database()
 if db.vul_standaard(PRODUCTEN, PRODUCT_CODE):
     log.info("Nieuwe database aangemaakt met de standaard producten en weegschalen.")
+db.vul_kassa_codes(PRODUCTEN)
 log.info(f"Database: {os.path.basename(db.pad)}")
 atexit.register(db.sluit)
 
@@ -135,10 +153,14 @@ def product_van(c: dict) -> dict:
             "capaciteit": c["capaciteit_gram"], "stuk_sd": c["stuk_sd_gram"], "tros": bool(c["per_tros"])}
 
 
+# het vraagprofiel hoort bij het product, niet bij de bak: na het omkoppelen volgt het mee
+_PROFIEL_BAK_VAN_AI_CODE = {code: bak for bak, code in PRODUCT_CODE.items()}
+
+
 def nieuwe_historiek(bak_id: str) -> BakHistoriek:
     c = config[bak_id]
     return BakHistoriek(bak_id, product=product_van(c), product_code=c["ai_code"],
-                        profiel=PROFIELEN.get(bak_id))
+                        profiel=PROFIELEN.get(_PROFIEL_BAK_VAN_AI_CODE.get(c["ai_code"])))
 
 
 def voorspel(f: dict) -> dict:
@@ -285,8 +307,8 @@ def evalueer_bestelling(datum: str):
         return
     try:
         for bak_id, c in sorted(config.items()):
-            code = PRODUCTEN.get(bak_id, {}).get("item_code")
-            if code is None or c["product_id"] is None:
+            code = c.get("kassa_code")
+            if code is None or c["product_id"] is None or not c["actief"]:
                 continue
             v = bestelvoorstel(code, pd.Timestamp(datum))
             if v is None:
@@ -416,7 +438,6 @@ def get_health():
     """Voor monitoring (uptime-check, Docker healthcheck). Zonder login, lekt niets.
 
     200 = alles werkt, 503 = backend draait maar een onderdeel is stuk (bv. geen MQTT)."""
-    from fastapi.responses import JSONResponse
     try:
         db_ok = db.integriteit_snel()
     except Exception:  # noqa: BLE001
@@ -519,20 +540,153 @@ def get_bestelling():
     datum = nu.normalize()
     tx = echte_data.transacties()
     vandaag = tx[(tx.ts >= datum) & (tx.ts <= nu) & ~tx.is_retour]
+    bevestigd = db.bestellingen_van(datum.strftime("%Y-%m-%d"))
     bakken = {}
     for bak_id, c in sorted(config.items()):
-        code = PRODUCTEN.get(bak_id, {}).get("item_code")
-        if code is None or c["product_id"] is None:
+        code = c.get("kassa_code")
+        if code is None or c["product_id"] is None or not c["actief"]:
             continue
         v = bestelvoorstel(code, datum)
         if v is None:
             continue
+        b = bevestigd.get(bak_id)
         v = dict(v, product=c["naam"],
-                 verkocht_tot_nu_kg=round(float(vandaag.loc[vandaag.item_code == code, "kg"].sum()), 1))
+                 verkocht_tot_nu_kg=round(float(vandaag.loc[vandaag.item_code == code, "kg"].sum()), 1),
+                 bevestigd=None if b is None else {k: b[k] for k in ("besteld_kg", "reden", "bevestigd_op")})
         bakken[bak_id] = v
     test = BESTEL["rapport"].get("test (jan-jun 2023)", {}).get("alle_producten", {})
     return {"beschikbaar": True, "datum": datum.strftime("%Y-%m-%d"), "tijd": nu.strftime("%H:%M"),
-            "bakken": bakken, "kwantiel": BESTEL["model"]["kwantiel_niveau"], "test": test}
+            "bakken": bakken, "kwantiel": BESTEL["model"]["kwantiel_niveau"], "test": test,
+            "redenen": REDENEN}
+
+
+# ------------------------------------------------- menselijk toezicht + beheer
+# Vaste lijst i.p.v. vrije tekst: bruikbaar om het model te verbeteren (feestdagen!) en er kan
+# geen naam of opmerking over een collega in terechtkomen (AVG, AI Act: geen personeelsmonitoring).
+REDENEN = {
+    "feestdag_of_actie": "Feestdag, actie of evenement",
+    "weer": "Weer",
+    "voorraad_magazijn": "Nog voorraad in het magazijn",
+    "levering": "Levering of leverancier",
+    "kwaliteit": "Kwaliteit van het product",
+    "ander": "Andere reden",
+}
+
+
+class Streng(BaseModel):
+    model_config = ConfigDict(extra="forbid")   # onbekende velden = 422, geen stille mass assignment
+
+
+class BevestigIn(Streng):
+    besteld_kg: float = Field(ge=0, le=1000, allow_inf_nan=False)
+    reden: Literal[tuple(REDENEN)] | None = None
+
+
+class WeegschaalIn(Streng):
+    naam: str | None = Field(None, min_length=1, max_length=40, pattern=r"^[\w .,'()&/+-]+$")
+    product_id: int | None = Field(None, ge=1)
+    tarra_gram: float | None = Field(None, ge=-5000, le=50000, allow_inf_nan=False)
+    actief: bool | None = None
+
+
+class ProductIn(Streng):
+    naam: str = Field(min_length=1, max_length=40, pattern=r"^[\w .,'()&/+-]+$")
+    stuk_gewicht_gram: float = Field(gt=0, le=20000, allow_inf_nan=False)
+    stuk_sd_gram: float = Field(0, ge=0, le=10000, allow_inf_nan=False)
+    capaciteit_gram: float = Field(gt=0, le=100000, allow_inf_nan=False)
+    per_tros: bool = False
+    kassa_code: int | None = Field(None, ge=1, le=10**15)
+
+
+def beheer(request: Request):
+    """Dependency: beheerderscode in de header X-GramIQ-Beheer (zie beveiliging.controleer_beheer)."""
+    fout = controleer_beheer(INST, request.headers.get("x-gramiq-beheer"),
+                             request.client.host if request.client else "?")
+    if fout:
+        raise HTTPException(*fout)
+
+
+def afwijking_groot(voorstel: float, besteld: float) -> bool:
+    """Meer dan 0,5 kg en meer dan 10% naast het voorstel: dan is een reden verplicht."""
+    return abs(besteld - voorstel) > max(0.5, 0.1 * voorstel)
+
+
+@app.post("/api/bestelling/{bak_id}")
+def bevestig_bestelling(invoer: BevestigIn, bak_id: str = BAK_ID):
+    """De medewerker bevestigt (of past aan) wat er vandaag voor deze bak besteld wordt.
+
+    GramIQ bestelt zelf niets: dit is de menselijke beslissing, naast het voorstel bewaard
+    (AI-Ops ziet zo hoe vaak het voorstel gevolgd wordt). Kan dezelfde dag opnieuw."""
+    if BESTEL is None:
+        raise HTTPException(503, "Bestelmodel niet geladen")
+    bak_id = bak_id.zfill(2)
+    with lock:
+        tijden = [v["timestamp"] for v in laatste_metingen.values()]
+        c = config.get(bak_id)
+    if not tijden:
+        raise HTTPException(409, "Nog geen metingen: de datum van vandaag is onbekend")
+    if c is None or c["product_id"] is None or c.get("kassa_code") is None or not c["actief"]:
+        raise HTTPException(404, f"Geen bestelvoorstel voor bak {bak_id}")
+    datum = pd.Timestamp(max(tijden)).normalize()
+    v = bestelvoorstel(c["kassa_code"], datum)
+    if v is None:
+        raise HTTPException(404, f"Geen bestelvoorstel voor bak {bak_id} vandaag")
+    besteld = round(invoer.besteld_kg, 1)
+    if afwijking_groot(v["bestel_kg"], besteld) and invoer.reden is None:
+        raise HTTPException(422, f"Je wijkt af van het voorstel ({v['bestel_kg']} kg): kies een reden")
+    rij = db.bevestig_bestelling(datum.strftime("%Y-%m-%d"), bak_id, c["product_id"], v["bestel_kg"],
+                                 besteld, invoer.reden)
+    log.info("Bestelling bak %s bevestigd: %s kg (voorstel %s kg%s)", bak_id, besteld, v["bestel_kg"],
+             f", reden {invoer.reden}" if invoer.reden else "")
+    return rij
+
+
+@app.get("/api/wijzigingen")
+def get_wijzigingen(limiet: int = Query(50, gt=0, le=500)):
+    """Audit: laatste wijzigingen aan weegschalen en producten."""
+    return db.wijzigingen(limiet)
+
+
+@app.put("/api/weegschalen/{bak_id}", dependencies=[Depends(beheer)])
+def wijzig_weegschaal(invoer: WeegschaalIn, bak_id: str = BAK_ID):
+    """Weegschaal koppelen aan een product, hernoemen, tarra instellen of (de)activeren.
+
+    Enkel de velden die meegestuurd worden veranderen. product_id null = ontkoppelen."""
+    velden = invoer.model_dump(exclude_unset=True)
+    if not velden:
+        raise HTTPException(422, "Niets om te wijzigen")
+    if velden.get("product_id") is not None and db.product(velden["product_id"]) is None:
+        raise HTTPException(404, f"Product {velden['product_id']} bestaat niet")
+    if "actief" in velden:
+        velden["actief"] = int(velden["actief"])
+    with lock:
+        rij = db.weegschaal_bijwerken(bak_id, velden)
+        if rij is None:
+            raise HTTPException(404, f"Weegschaal {bak_id} bestaat niet")
+        herlaad_config()
+        if velden.keys() & {"product_id", "tarra_gram", "actief"}:
+            # ander product of tarra: filter en voorspelling opnieuw opbouwen met de nieuwe gegevens
+            historiek.pop(bak_id, None)
+            laatste_metingen.pop(bak_id, None)
+            laatste_voorspel_minuut.pop(bak_id, None)
+    db.log_wijziging("weegschaal_gewijzigd", json.dumps({"weegschaal": bak_id, **velden}, ensure_ascii=False))
+    log.info("Weegschaal %s gewijzigd: %s", bak_id, velden)
+    return rij
+
+
+@app.post("/api/producten", status_code=201, dependencies=[Depends(beheer)])
+def nieuw_product(invoer: ProductIn):
+    """Nieuw product. Met een kassacode die het bestelmodel kent, krijgt het een bestelvoorstel;
+    het leeg-model kent enkel de getrainde producten, voor de rest rekent GramIQ met de simpele regel."""
+    ai_code = next((PRODUCT_CODE[b] for b, p in PRODUCTEN.items() if p["item_code"] == invoer.kassa_code), None)
+    try:
+        rij = db.product_toevoegen(invoer.naam.strip(), invoer.stuk_gewicht_gram, invoer.stuk_sd_gram,
+                                   invoer.capaciteit_gram, invoer.per_tros, invoer.kassa_code, ai_code)
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, f"Product {invoer.naam!r} bestaat al") from None
+    db.log_wijziging("product_toegevoegd", json.dumps(invoer.model_dump(), ensure_ascii=False))
+    log.info("Product toegevoegd: %s", invoer.naam)
+    return rij
 
 
 @app.get("/api/model")
