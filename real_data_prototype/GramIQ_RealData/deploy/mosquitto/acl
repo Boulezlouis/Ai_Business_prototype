@@ -1,0 +1,4 @@
+# Wie mag wat (zelfde regels als de ingebouwde demo-broker, mqtt_broker.py).
+# Dit bestand wordt overschreven door deploy/maak_mqtt_gebruikers.sh.
+user backend
+topic read gramiq/weegschaal/+

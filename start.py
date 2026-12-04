@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -297,6 +298,12 @@ def main():
 
     env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8",
                MQTT_HOST="127.0.0.1", MQTT_POORT=str(args.mqtt_poort))
+    # Ook in de demo met login op de broker: bij elke start nieuwe, willekeurige wachtwoorden
+    # (staan nergens op schijf). De broker geeft elke gebruiker enkel de rechten die hij nodig heeft.
+    ww_backend, ww_sim = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
+    env_broker = dict(env, MQTT_GEBRUIKERS=f"backend:{ww_backend},simulator:{ww_sim}")
+    env_backend = dict(env, MQTT_GEBRUIKER="backend", MQTT_WACHTWOORD=ww_backend)
+    env_sim = dict(env, MQTT_GEBRUIKER="simulator", MQTT_WACHTWOORD=ww_sim)
     processen: list[Proces] = []
 
     def stop_alles():
@@ -313,8 +320,11 @@ def main():
         stap(3, "MQTT-broker")
         if poort_in_gebruik(args.mqtt_poort):
             zeg(f"  {K.groen}OK{K.uit} er draait al een broker op poort {args.mqtt_poort} (bv. Mosquitto); die wordt gebruikt")
+            # externe broker: login uit de eigen omgevingsvariabelen (MQTT_GEBRUIKER/MQTT_WACHTWOORD), indien gezet
+            env_backend, env_sim = env, env
         else:
-            processen.append(Proces("mqtt", K.paars, [py, "mqtt_broker.py", "--poort", str(args.mqtt_poort)], APP, env))
+            processen.append(Proces("mqtt", K.paars, [py, "mqtt_broker.py", "--poort", str(args.mqtt_poort)], APP,
+                                    env_broker))
             if not wacht_op_poort(args.mqtt_poort, 15):
                 stop_met_fout("De MQTT-broker start niet.", "\n".join(processen[-1].laatste))
 
@@ -331,8 +341,8 @@ def main():
                     os.remove(pad)
             zeg("  lege database")
         backend = Proces("backend", K.cyaan, [py, "-m", "uvicorn", "main:app", "--host", "127.0.0.1",
-                                              "--port", str(poort), "--log-level", "warning"],
-                         os.path.join(APP, "backend"), env)
+                                              "--port", str(poort), "--log-level", "warning", "--no-server-header"],
+                         os.path.join(APP, "backend"), env_backend)
         processen.append(backend)
         url = f"http://127.0.0.1:{poort}"
         einde = time.time() + 240
@@ -351,7 +361,7 @@ def main():
             processen.append(Proces("simulator", K.geel, [py, "simulator.py", "--stil", "--snelheid", str(args.snelheid),
                                                           "--start", args.start, "--dagen", str(args.dagen),
                                                           "--broker", "127.0.0.1", "--poort", str(args.mqtt_poort)],
-                                    os.path.join(APP, "simulator"), env))
+                                    os.path.join(APP, "simulator"), env_sim))
 
         lijn = "-" * 58
         zeg(f"\n  {K.groen}{lijn}{K.uit}")

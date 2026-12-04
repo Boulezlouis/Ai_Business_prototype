@@ -1,0 +1,19 @@
+# HTTPS voor het dashboard. Op het winkelnetwerk (geen publieke domeinnaam) maakt Caddy
+# een eigen certificaat ("tls internal"); installeer de root-CA van Caddy eenmalig op de
+# tablets/pc's van de winkel. Met een echte domeinnaam: verwijder "tls internal" en Caddy
+# haalt automatisch een Let's Encrypt-certificaat.
+{$GRAMIQ_HOST} {
+	tls internal
+	encode gzip
+	reverse_proxy backend:8000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	log {
+		output file /data/access.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}

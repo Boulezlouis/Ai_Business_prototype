@@ -1,0 +1,104 @@
+{
+  "leeg": [
+    {
+      "invoer": {
+        "bak": "01",
+        "kg": 6.0,
+        "tijd": "14:00",
+        "weekdag": 5,
+        "drukte": 1.0
+      },
+      "minuten": 156.9,
+      "minuten_min": 83.5,
+      "minuten_max": 358.6,
+      "baseline_min": 244.1,
+      "status": "ok"
+    },
+    {
+      "invoer": {
+        "bak": "01",
+        "kg": 2.0,
+        "tijd": "10:00",
+        "weekdag": 0,
+        "drukte": 3.0
+      },
+      "minuten": 28.0,
+      "minuten_min": 11.8,
+      "minuten_max": 78.0,
+      "baseline_min": 20.6,
+      "status": "laag"
+    },
+    {
+      "invoer": {
+        "bak": "02",
+        "kg": 3.75,
+        "tijd": "21:30",
+        "weekdag": 2,
+        "drukte": 1.0
+      },
+      "minuten": 89.9,
+      "minuten_min": 47.7,
+      "minuten_max": 206.1,
+      "baseline_min": 600,
+      "status": "ok"
+    },
+    {
+      "invoer": {
+        "bak": "03",
+        "kg": 1.0,
+        "tijd": "17:45",
+        "weekdag": 4,
+        "drukte": 1.5
+      },
+      "minuten": 29.3,
+      "minuten_min": 12.4,
+      "minuten_max": 81.6,
+      "baseline_min": 30.0,
+      "status": "laag"
+    },
+    {
+      "invoer": {
+        "bak": "04",
+        "kg": 10.0,
+        "tijd": "09:15",
+        "weekdag": 6,
+        "drukte": 0.5
+      },
+      "minuten": 128.7,
+      "minuten_min": 68.4,
+      "minuten_max": 294.5,
+      "baseline_min": 600,
+      "status": "ok"
+    }
+  ],
+  "bestelling": [
+    {
+      "bak": "01",
+      "datum": "2023-06-03",
+      "verwacht_kg": 17.4,
+      "veilig_kg": 22.0,
+      "bestel_kg": 24.2
+    },
+    {
+      "bak": "02",
+      "datum": "2023-01-20",
+      "verwacht_kg": 40.8,
+      "veilig_kg": 52.5,
+      "bestel_kg": 55.6
+    },
+    {
+      "bak": "03",
+      "datum": "2023-03-15",
+      "verwacht_kg": 7.6,
+      "veilig_kg": 10.3,
+      "bestel_kg": 11.0
+    },
+    {
+      "bak": "04",
+      "datum": "2022-11-11",
+      "verwacht_kg": 32.8,
+      "veilig_kg": 46.2,
+      "bestel_kg": 49.0
+    }
+  ]
+}

@@ -117,6 +117,19 @@ De weegschalen zelf zijn nog gesimuleerd. Wat echt is en wat aangenomen staat in
 | `GramIQ_Project_v2_Met_Dashboard/` | Vorige versie, met gesimuleerde kassadata |
 | `real_data_prototype/archive (1)/` | De ruwe Kaggle-dataset (vier CSV-bestanden) |
 
+## 🏭 Naar productie (MVP)
+
+Het prototype is klaargemaakt voor een pilot in één echt filiaal: MQTT met login, TLS en rechten
+per weegschaal, strikte invoercontrole, login op het dashboard, AI-Ops-monitoring, back-ups,
+118 geautomatiseerde tests (+ performantie) en een Docker-opstelling voor de winkel-pc.
+Alles staat in **[productie/](productie/README.md)**: testplan, infrastructuur en kosten, SLA,
+beveiliging en AVG, AI Act, technische documentatie, gebruikershandleiding, RACI en AI-Ops.
+
+```bash
+cd real_data_prototype/GramIQ_RealData
+python -m pytest                    # tests (na python start.py --installeer en pip install pytest httpx)
+```
+
 <a id="problemen"></a>
 
 ## 🛠️ Problemen?
@@ -169,5 +182,5 @@ De weegschalen zelf zijn nog gesimuleerd. Wat echt is en wat aangenomen staat in
 - Git-repo en projectstructuur opzetten (M)
 - Testen met 2–3 weegschalen in een testopstelling (M)
 - Installatiehandleiding voor de winkel (S)
-- Beveiliging: MQTT met login, dashboard enkel lokaal bereikbaar (S)
+- ~~Beveiliging: MQTT met login, dashboard enkel lokaal bereikbaar (S)~~ gedaan, zie productie/ (login, TLS, ACL, invoercontrole)
 </details>

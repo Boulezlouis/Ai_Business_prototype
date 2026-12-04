@@ -19,12 +19,16 @@ Gebruik:
     python simulator.py --snelheid 10         # trager
     python simulator.py --start "2023-03-11 08:30" --dagen 3
     python simulator.py --geen-mqtt           # enkel printen (test zonder broker)
+
+Login bij de broker via MQTT_GEBRUIKER / MQTT_WACHTWOORD (gebruiker "simulator"),
+versleuteld met --tls of MQTT_TLS=1 (CA-certificaat in MQTT_CA).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import ssl
 import sys
 import time
 from datetime import datetime, timedelta
@@ -53,6 +57,8 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--geen-mqtt", action="store_true", help="niet publiceren, enkel printen")
     ap.add_argument("--stil", action="store_true", help="niet elke meting printen")
+    ap.add_argument("--tls", action="store_true", default=os.environ.get("MQTT_TLS") == "1",
+                    help="versleuteld verbinden (poort 8883)")
     args = ap.parse_args()
 
     rng = np.random.default_rng(args.seed)
@@ -83,7 +89,11 @@ def main():
     if not args.geen_mqtt:
         import paho.mqtt.client as mqtt
         print(f"Verbinden met MQTT broker {args.broker}:{args.poort} ...")
-        client = mqtt.Client()
+        client = mqtt.Client(client_id=f"gramiq-simulator-{os.getpid()}")
+        if os.environ.get("MQTT_GEBRUIKER"):
+            client.username_pw_set(os.environ["MQTT_GEBRUIKER"], os.environ.get("MQTT_WACHTWOORD"))
+        if args.tls:
+            client.tls_set(ca_certs=os.environ.get("MQTT_CA") or None, cert_reqs=ssl.CERT_REQUIRED)
         client.connect(args.broker, args.poort, 60)
         client.loop_start()
 

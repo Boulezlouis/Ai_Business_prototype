@@ -19,3 +19,7 @@ Thumbs.db
 
 # Claude Code-werkmappen
 .claude/worktrees/
+
+# logs en back-ups van de backend (data/logs, data/backups)
+real_data_prototype/GramIQ_RealData/data/logs/
+real_data_prototype/GramIQ_RealData/data/backups/

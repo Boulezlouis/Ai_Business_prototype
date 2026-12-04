@@ -1,13 +1,19 @@
 """
 GramIQ database (SQLite).
 
-Eén bestand (standaard data/gramiq.db) met vier tabellen:
+Eén bestand (standaard data/gramiq.db) met deze tabellen:
 
-    producten       wat er in een bak ligt (stukgewicht, capaciteit van een volle bak)
-    weegschalen     elke fysieke weegschaal (id = bak_id uit het MQTT-topic),
-                    gekoppeld aan één product, met eigen tarra
-    metingen        elke ontvangen meting: ruw gewicht + gefilterd gewicht, % vol, stuks
-    voorspellingen  één AI-voorspelling per weegschaal per minuut
+    producten            wat er in een bak ligt (stukgewicht, capaciteit van een volle bak)
+    weegschalen          elke fysieke weegschaal (id = bak_id uit het MQTT-topic),
+                         gekoppeld aan één product, met eigen tarra
+    metingen             elke ontvangen meting: ruw gewicht + gefilterd gewicht, % vol, stuks
+    voorspellingen       één AI-voorspelling per weegschaal per minuut
+    ai_evaluaties        AI-Ops: elke 'leeg om'-voorspelling naast het echte moment (aiops.py)
+    bestel_evaluaties    AI-Ops: bestelvoorstel van een dag naast de echte verkoop
+    geweigerde_berichten audit: aantal MQTT-berichten per minuut die de invoercontrole
+                         niet doorstonden (enkel reden + topic, nooit de inhoud)
+
+Er staan geen persoonsgegevens in: een weegschaal meet groenten, geen mensen.
 
 Waarom SQLite: zit standaard in Python, geen extra server op de winkel-PC,
 één bestand dat je kan back-uppen. Met WAL-modus kan de backend tegelijk
@@ -20,12 +26,13 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import sqlite3
 import threading
 import time
 from contextlib import contextmanager
 
-SCHEMA_VERSIE = 1
+SCHEMA_VERSIE = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS producten (
@@ -60,7 +67,8 @@ CREATE TABLE IF NOT EXISTS metingen (
     ontvangen_op            TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
     UNIQUE (weegschaal_id, tijdstip)
 );
-CREATE INDEX IF NOT EXISTS idx_metingen_weegschaal_tijd ON metingen (weegschaal_id, tijdstip);
+-- UNIQUE (weegschaal_id, tijdstip) is al een index; de oude dubbele index kost 20% schijfruimte
+DROP INDEX IF EXISTS idx_metingen_weegschaal_tijd;
 
 CREATE TABLE IF NOT EXISTS voorspellingen (
     weegschaal_id       TEXT NOT NULL REFERENCES weegschalen(id) ON DELETE CASCADE,
@@ -72,6 +80,38 @@ CREATE TABLE IF NOT EXISTS voorspellingen (
     methode             TEXT,
     verbruik_g_per_min  REAL,
     PRIMARY KEY (weegschaal_id, tijdstip)
+);
+
+CREATE TABLE IF NOT EXISTS ai_evaluaties (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    weegschaal_id      TEXT NOT NULL,
+    voorspeld_op       TEXT NOT NULL,            -- tijdstip van de voorspelling
+    leeg_echt          TEXT NOT NULL,            -- wanneer de bak echt leeg raakte
+    pct_vol            REAL,                     -- vulgraad op het moment van voorspellen
+    fout_model_min     REAL NOT NULL,
+    fout_baseline_min  REAL NOT NULL,
+    binnen_marge       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_eval_tijd ON ai_evaluaties (leeg_echt);
+
+CREATE TABLE IF NOT EXISTS bestel_evaluaties (
+    datum          TEXT NOT NULL,
+    weegschaal_id  TEXT NOT NULL,
+    verwacht_kg    REAL,
+    veilig_kg      REAL,
+    verkocht_kg    REAL,
+    volstond       INTEGER,
+    PRIMARY KEY (datum, weegschaal_id)
+);
+
+-- per minuut geteld (niet één rij per bericht): een aanvaller die rommel stuurt kan zo
+-- de schijf niet vullen
+CREATE TABLE IF NOT EXISTS geweigerde_berichten (
+    minuut   TEXT NOT NULL,                  -- 'YYYY-MM-DD HH:MM' (klok van de server)
+    reden    TEXT NOT NULL,
+    topic    TEXT NOT NULL,
+    aantal   INTEGER NOT NULL,
+    PRIMARY KEY (minuut, reden, topic)
 );
 
 CREATE TABLE IF NOT EXISTS schema_info (
@@ -183,6 +223,17 @@ class Database:
             v.get("leeg_om"), v.get("methode"), v.get("verbruik_g_per_min"),
         )))
 
+    def bewaar_ai_evaluaties(self, rijen: list[tuple]):
+        self._wachtrij.put(("ai_eval", rijen))
+
+    def bewaar_bestel_evaluatie(self, rij: tuple):
+        self._wachtrij.put(("bestel_eval", rij))
+
+    def bewaar_geweigerd(self, reden: str, topic: str):
+        if not re.match(r"^gramiq/weegschaal/\d{1,3}$", topic):
+            topic = "(ander topic)"     # geen willekeurige tekst van buitenaf in de database
+        self._wachtrij.put(("geweigerd", (time.strftime("%Y-%m-%d %H:%M"), reden[:40], topic)))
+
     def _schrijf_lus(self):
         con = self._open()
         try:
@@ -208,6 +259,9 @@ class Database:
     def _schrijf(con, items):
         metingen = [d for (soort, d) in items if soort == "meting"]
         voorsp = [d for (soort, d) in items if soort == "voorspelling"]
+        ai_eval = [r for (soort, d) in items if soort == "ai_eval" for r in d]
+        bestel = [d for (soort, d) in items if soort == "bestel_eval"]
+        geweigerd = [d for (soort, d) in items if soort == "geweigerd"]
         try:
             if metingen:
                 con.executemany(
@@ -233,6 +287,17 @@ class Database:
             if voorsp:
                 con.executemany(
                     "INSERT OR REPLACE INTO voorspellingen VALUES (?, ?, ?, ?, ?, ?, ?, ?)", voorsp)
+            if ai_eval:
+                con.executemany(
+                    """INSERT INTO ai_evaluaties (weegschaal_id, voorspeld_op, leeg_echt, pct_vol,
+                                                  fout_model_min, fout_baseline_min, binnen_marge)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""", ai_eval)
+            if bestel:
+                con.executemany("INSERT OR REPLACE INTO bestel_evaluaties VALUES (?, ?, ?, ?, ?, ?)", bestel)
+            if geweigerd:
+                con.executemany(
+                    """INSERT INTO geweigerde_berichten VALUES (?, ?, ?, 1)
+                       ON CONFLICT (minuut, reden, topic) DO UPDATE SET aantal = aantal + 1""", geweigerd)
             con.commit()
         except sqlite3.Error as e:
             con.rollback()
@@ -310,10 +375,101 @@ class Database:
 
     def statistiek(self) -> dict:
         with self.verbinding() as con:
-            tel = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+            tel = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]  # nosec B608 - vaste tabelnamen, geen invoer
                    for t in ("producten", "weegschalen", "metingen", "voorspellingen")}
             eerste, laatste = con.execute("SELECT MIN(tijdstip), MAX(tijdstip) FROM metingen").fetchone()
         grootte = sum(os.path.getsize(self.pad + s) for s in ("", "-wal") if os.path.exists(self.pad + s))
-        return {"pad": self.pad, "grootte_mb": round(grootte / 1e6, 2), "aantallen": tel,
+        # bewust zonder bestandspad: dat bevat de Windows-gebruikersnaam (privacy)
+        return {"bestand": os.path.basename(self.pad), "grootte_mb": round(grootte / 1e6, 2), "aantallen": tel,
                 "eerste_meting": eerste, "laatste_meting": laatste,
                 "wachtrij": self._wachtrij.qsize()}
+
+    # ---------------------------------------------------------------- AI-Ops
+    def ai_evaluatie_samenvatting(self, dagen: int) -> dict:
+        """Fout van de 'leeg om'-voorspellingen over de laatste `dagen` (in de tijd van de data)."""
+        with self.verbinding() as con:
+            laatste = con.execute("SELECT MAX(leeg_echt) FROM ai_evaluaties").fetchone()[0]
+            if laatste is None:
+                return {"n": 0, "leeg_momenten": 0, "mae_model_min": None, "mae_baseline_min": None,
+                        "dekking_marge": None, "per_bak": {}}
+            van = _dagen_terug(laatste, dagen)
+            r = con.execute(
+                """SELECT COUNT(*) n, COUNT(DISTINCT weegschaal_id || leeg_echt) momenten,
+                          AVG(fout_model_min) mae, AVG(fout_baseline_min) base, AVG(binnen_marge) dekking
+                   FROM ai_evaluaties WHERE leeg_echt >= ?""", (van,)).fetchone()
+            per_bak = {b: {"n": n, "mae_model_min": round(m, 1), "mae_baseline_min": round(bl, 1)}
+                       for b, n, m, bl in con.execute(
+                           """SELECT weegschaal_id, COUNT(*), AVG(fout_model_min), AVG(fout_baseline_min)
+                              FROM ai_evaluaties WHERE leeg_echt >= ? GROUP BY weegschaal_id ORDER BY 1""", (van,))}
+        return {"n": r["n"], "leeg_momenten": r["momenten"], "van": van, "tot": laatste,
+                "mae_model_min": round(r["mae"], 1), "mae_baseline_min": round(r["base"], 1),
+                "dekking_marge": round(r["dekking"], 3), "per_bak": per_bak}
+
+    def bestel_evaluatie_samenvatting(self, dagen: int) -> dict:
+        with self.verbinding() as con:
+            laatste = con.execute("SELECT MAX(datum) FROM bestel_evaluaties").fetchone()[0]
+            if laatste is None:
+                return {"dagen": 0, "volstond": None, "mae_kg": None}
+            van = _dagen_terug(laatste + " 00:00:00", dagen)[:10]
+            r = con.execute(
+                """SELECT COUNT(DISTINCT datum) d, COUNT(*) n, AVG(volstond) v, AVG(ABS(verwacht_kg - verkocht_kg)) mae
+                   FROM bestel_evaluaties WHERE datum > ?""", (van,)).fetchone()
+        return {"dagen": r["d"], "product_dagen": r["n"], "van": van, "tot": laatste,
+                "volstond": round(r["v"], 3), "mae_kg": round(r["mae"], 2)}
+
+    # ------------------------------------------------------------ onderhoud
+    def opruimen(self, bewaar_dagen: int) -> dict:
+        """Bewaartermijn: metingen, voorspellingen en audit ouder dan `bewaar_dagen` verwijderen.
+
+        Gerekend vanaf de laatste meting (zodat ook gesimuleerde data correct opgeruimd wordt).
+        AI-evaluaties blijven langer (2x) bewaard: die zijn nodig om trends te zien.
+        """
+        with self.verbinding() as con:
+            laatste = con.execute("SELECT MAX(tijdstip) FROM metingen").fetchone()[0]
+            if laatste is None:
+                return {"metingen": 0, "voorspellingen": 0, "geweigerde_berichten": 0, "ai_evaluaties": 0}
+            grens = _dagen_terug(laatste, bewaar_dagen)
+            uit = {
+                "metingen": con.execute("DELETE FROM metingen WHERE tijdstip < ?", (grens,)).rowcount,
+                "voorspellingen": con.execute("DELETE FROM voorspellingen WHERE tijdstip < ?", (grens[:16],)).rowcount,
+                "geweigerde_berichten": con.execute(
+                    "DELETE FROM geweigerde_berichten WHERE minuut < strftime('%Y-%m-%d %H:%M', 'now', 'localtime', ?)",
+                    (f"-{int(bewaar_dagen)} days",)).rowcount,
+                "ai_evaluaties": con.execute("DELETE FROM ai_evaluaties WHERE leeg_echt < ?",
+                                             (_dagen_terug(laatste, 2 * bewaar_dagen),)).rowcount,
+            }
+        with self.verbinding() as con:
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return uit
+
+    def backup(self, doel: str) -> str:
+        """Consistente kopie terwijl de backend draait (SQLite online backup API)."""
+        os.makedirs(os.path.dirname(os.path.abspath(doel)), exist_ok=True)
+        bron = self._open()
+        try:
+            kopie = sqlite3.connect(doel)
+            try:
+                bron.backup(kopie)
+                ok = kopie.execute("PRAGMA integrity_check").fetchone()[0]
+            finally:
+                kopie.close()
+        finally:
+            bron.close()
+        if ok != "ok":
+            raise sqlite3.DatabaseError(f"Back-up {doel} is beschadigd: {ok}")
+        return doel
+
+    def integriteit_snel(self) -> bool:
+        """Snelle controle voor /api/health: kan de database gelezen worden?"""
+        with self.verbinding() as con:
+            return con.execute("SELECT 1").fetchone()[0] == 1
+
+    def integriteit(self) -> str:
+        with self.verbinding() as con:
+            return con.execute("PRAGMA integrity_check").fetchone()[0]
+
+
+def _dagen_terug(tijdstip: str, dagen: int) -> str:
+    from datetime import datetime, timedelta
+    t = datetime.strptime(tijdstip[:19], "%Y-%m-%d %H:%M:%S")
+    return (t - timedelta(days=dagen)).strftime("%Y-%m-%d %H:%M:%S")

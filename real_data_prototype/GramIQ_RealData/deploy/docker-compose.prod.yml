@@ -1,0 +1,89 @@
+# GramIQ in productie op de winkel-pc (of een kleine VM), met Docker Compose.
+#
+#   1. cp deploy/.env.voorbeeld deploy/.env   en de wachtwoorden invullen
+#   2. sh deploy/maak_certificaten.sh gramiq.winkel.lan   (CA + certificaat voor de broker)
+#   3. sh deploy/maak_mqtt_gebruikers.sh                  (wachtwoordbestand voor Mosquitto)
+#   4. docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+#
+# Netwerk: enkel 443 (dashboard, HTTPS) en 8883 (weegschalen, MQTT over TLS) staan open.
+# De backend zelf is niet rechtstreeks bereikbaar; alles gaat via Caddy.
+name: gramiq
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0.20
+    restart: unless-stopped
+    ports:
+      - "8883:8883"              # weegschalen, versleuteld + login
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      - ./mosquitto/wachtwoorden:/mosquitto/config/wachtwoorden:ro
+      - ./certs:/mosquitto/certs:ro
+      - mosquitto-data:/mosquitto/data
+    networks: [intern]
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: gramiq-backend:1.0.0
+    restart: unless-stopped
+    depends_on: [mosquitto]
+    environment:
+      GRAMIQ_MODUS: productie
+      GRAMIQ_DASHBOARD_GEBRUIKER: ${GRAMIQ_DASHBOARD_GEBRUIKER}
+      GRAMIQ_DASHBOARD_WACHTWOORD: ${GRAMIQ_DASHBOARD_WACHTWOORD}
+      GRAMIQ_ALARM_WEBHOOK: ${GRAMIQ_ALARM_WEBHOOK:-}
+      GRAMIQ_BEWAAR_DAGEN: ${GRAMIQ_BEWAAR_DAGEN:-400}
+      MQTT_HOST: mosquitto
+      MQTT_POORT: "8883"
+      MQTT_TLS: "1"
+      MQTT_CA: /certs/ca.crt
+      MQTT_GEBRUIKER: backend
+      MQTT_WACHTWOORD: ${MQTT_WACHTWOORD_BACKEND}
+    volumes:
+      - gramiq-data:/var/lib/gramiq
+      - ./certs/ca.crt:/certs/ca.crt:ro
+      - ${GRAMIQ_KASSADATA:-./kassadata}:/data/kassa:ro   # kassa-export (annex2.csv in de pilot)
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [intern]
+
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    depends_on: [backend]
+    ports:
+      - "443:443"
+      - "80:80"                  # enkel om door te sturen naar https
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    environment:
+      GRAMIQ_HOST: ${GRAMIQ_HOST:-gramiq.winkel.lan}
+    networks: [intern]
+
+  backup:                        # elke nacht om 23:00 een gecontroleerde kopie, 14 dagen bewaard
+    image: gramiq-backend:1.0.0
+    restart: unless-stopped
+    depends_on: [backend]
+    user: "10001"
+    entrypoint: ["sh", "-c", "while true; do sleep $$(( ($$(date -d 23:00 +%s) - $$(date +%s) + 86400) % 86400 )); python /app/ops/onderhoud.py backup --map /backups --bewaar 14; python /app/ops/onderhoud.py opruimen; done"]
+    environment:
+      GRAMIQ_DB: /var/lib/gramiq/gramiq.db
+      GRAMIQ_BEWAAR_DAGEN: ${GRAMIQ_BEWAAR_DAGEN:-400}
+    volumes:
+      - gramiq-data:/var/lib/gramiq
+      - ${GRAMIQ_BACKUP_MAP:-./backups}:/backups
+    networks: [intern]
+
+volumes:
+  gramiq-data:
+  mosquitto-data:
+  caddy-data:
+
+networks:
+  intern:

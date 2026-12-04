@@ -1,0 +1,48 @@
+# Bij elke push en pull request: functionele, security- en regressietests, plus een
+# kwetsbaarheidsscan van de afhankelijkheden. Een rode build = niet uitrollen.
+name: tests
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"     # elke maandag: nieuwe kwetsbaarheden in afhankelijkheden opsporen
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: real_data_prototype/GramIQ_RealData
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pakketten
+        run: pip install -r deploy/requirements-prod.txt pytest httpx pip-audit bandit
+      - name: Tests (functioneel, security, regressie, AI-Ops, onderhoud)
+        run: python -m pytest
+      - name: Performantietests
+        run: python -m pytest -m performance
+      - name: Kwetsbaarheden in Python-pakketten
+        run: pip-audit -r deploy/requirements-prod.txt
+      - name: Statische securityscan
+        run: bandit -r backend mqtt_broker.py ops -ll
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: real_data_prototype/GramIQ_RealData/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm audit --audit-level=moderate
+      - run: npm run build

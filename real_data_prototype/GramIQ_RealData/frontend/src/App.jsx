@@ -153,6 +153,68 @@ function BestelPaneel({ data }) {
 
 const WEEKDAG_KORT = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
 
+const AIOPS_STATUS = {
+  ok:               { kleur: '#27ae60', label: 'In orde' },
+  onvoldoende_data: { kleur: '#95a5a6', label: 'Nog te weinig gegevens' },
+  waarschuwing:     { kleur: '#f39c12', label: 'Opvolgen' },
+  alarm:            { kleur: '#e74c3c', label: 'Alarm' },
+};
+
+// AI-Ops: hoe goed waren de voorspellingen ECHT, de laatste 7 dagen (backend/aiops.py)
+function AiKwaliteit({ data }) {
+  if (!data) return null;
+  const s = AIOPS_STATUS[data.status] || AIOPS_STATUS.onvoldoende_data;
+  const l = data.leeg_model || {};
+  const b = data.bestelmodel || {};
+  const dq = data.datakwaliteit || {};
+  const pct = (x) => (x == null ? '–' : `${Math.round(100 * x)}%`);
+  const blok = (titel, st, regels) => {
+    const k = AIOPS_STATUS[st] || AIOPS_STATUS.onvoldoende_data;
+    return (
+      <div style={{ background: '#f8f9fa', borderRadius: '8px', padding: '14px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+          <strong>{titel}</strong><span style={{ color: k.kleur, fontWeight: 700, fontSize: '0.85rem' }}>{k.label}</span>
+        </div>
+        {regels.map(([label, waarde]) => <Rij key={label} label={label}>{waarde}</Rij>)}
+      </div>
+    );
+  };
+  return (
+    <div style={{ marginTop: '30px', backgroundColor: '#fff', padding: '30px', borderRadius: '10px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
+      <h2 style={{ margin: '0 0 6px 0', color: '#2c3e50' }}>
+        🩺 Kwaliteit van de AI <span style={{ color: s.kleur, fontSize: '1rem' }}>· {s.label}</span>
+      </h2>
+      <p style={{ margin: '0 0 16px 0', color: '#7f8c8d', fontSize: '0.9rem' }}>
+        Elke voorspelling wordt achteraf vergeleken met wat er echt gebeurde (laatste {data.venster_dagen} dagen),
+        naast de cijfers uit de test (tussen haakjes).
+      </p>
+      {data.alarmen?.length > 0 && (
+        <ul style={{ margin: '0 0 16px 0', padding: '12px 12px 12px 30px', background: '#fdecea', borderRadius: '8px', color: '#922b21' }}>
+          {data.alarmen.map((a) => <li key={a}>{a}</li>)}
+        </ul>
+      )}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
+        {blok('⏱️ Wanneer leeg?', l.status, [
+          ['Keer echt leeg', l.leeg_momenten ?? 0],
+          ['Fout AI', l.mae_model_min != null ? `${l.mae_model_min} min (${Math.round(l.referentie_test?.mae_model_min || 0)})` : '–'],
+          ['Fout simpele regel', l.mae_baseline_min != null ? `${l.mae_baseline_min} min` : '–'],
+          ['Binnen de marge', `${pct(l.dekking_marge)} (${pct(l.referentie_test?.dekking_marge)})`],
+        ])}
+        {blok('🚚 Bestelling', b.status, [
+          ['Dagen bekeken', b.dagen ?? 0],
+          ['Volstond', `${pct(b.volstond)} (${pct(b.referentie_test?.volstond)})`],
+          ['Fout per product', b.mae_kg != null ? `${b.mae_kg} kg` : '–'],
+        ])}
+        {blok('📡 Weegschalen', dq.status, [
+          ['Metingen aanvaard', new Intl.NumberFormat('nl-BE').format(dq.ontvangen || 0)],
+          ['Geweigerd (ongeldig)', dq.geweigerd || 0],
+          ['Stil gevallen', dq.stille_weegschalen?.length ? dq.stille_weegschalen.join(', ') : 'geen'],
+        ])}
+      </div>
+    </div>
+  );
+}
+
 function StatusBalk({ status }) {
   if (status === undefined) return <div className="statusbalk">Verbinden met de backend …</div>;
   if (!status) return <div className="statusbalk"><span className="stip rood" />Backend niet bereikbaar. Draait start.py nog?</div>;
@@ -175,6 +237,7 @@ function App() {
   const [model, setModel] = useState(null);
   const [bestelling, setBestelling] = useState(null);
   const [status, setStatus] = useState(undefined);
+  const [aiops, setAiops] = useState(null);
   const [tab, setTab] = useState(window.location.hash === '#lab' ? 'lab' : 'live');
 
   useEffect(() => {
@@ -199,6 +262,13 @@ function App() {
 
   useEffect(() => {
     fetch(`${API}/api/model`).then(r => r.json()).then(setModel).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const haal = () => fetch(`${API}/api/aiops`).then(r => r.json()).then(setAiops).catch(() => {});
+    haal();
+    const i = setInterval(haal, 10000);
+    return () => clearInterval(i);
   }, []);
 
   useEffect(() => {
@@ -273,6 +343,8 @@ function App() {
       </div>
 
       <BestelPaneel data={bestelling} />
+
+      <AiKwaliteit data={aiops} />
 
       {model && (
         <div style={{ marginTop: '20px', color: '#7f8c8d', fontSize: '0.85rem' }}>

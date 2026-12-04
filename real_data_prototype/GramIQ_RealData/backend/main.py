@@ -1,12 +1,26 @@
-from fastapi import FastAPI, HTTPException, Query
+"""
+GramIQ backend: ontvangt metingen van de weegschalen (MQTT), filtert ze, laat de AI
+voorspellen wanneer een bak leeg is en hoeveel er besteld moet worden, en serveert
+het dashboard + de API.
+
+Beveiliging (zie productie/BEVEILIGING_PRIVACY_AVG.md):
+  * elk MQTT-bericht gaat eerst door validatie.py (invoercontrole), nooit rechtstreeks verwerkt
+  * MQTT met login + TLS (config.py), de broker beperkt elke weegschaal tot haar eigen topic
+  * HTTP: login, rate limit, beveiligingsheaders, /docs uit in productie (beveiliging.py)
+  * geen bestandspaden of gebruikersnamen in API-antwoorden
+AI-Ops: aiops.py vergelijkt elke voorspelling met wat er echt gebeurde (/api/aiops).
+"""
+from fastapi import FastAPI, HTTPException, Path, Query
 from fastapi.middleware.cors import CORSMiddleware
 import paho.mqtt.client as mqtt
 import atexit
 import json
 import math
 import os
+import ssl
 import sys
 import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
@@ -23,6 +37,18 @@ from features import (BakHistoriek, MAX_HORIZON_MIN, Vraagprofiel, laad_vraagpro
                       pas_marges_toe, tel_open_minuten_op)
 from weegschaal_model import OPENING_UUR, PRODUCT_CODE, PRODUCTEN, SLUITING_UUR, _ts  # noqa: E402
 from database import Database  # noqa: E402
+import config as instellingen  # noqa: E402  (niet "config": die naam is de weegschaalconfig)
+from aiops import AiMonitor  # noqa: E402
+from beveiliging import BeveiligingsMiddleware  # noqa: E402
+from validatie import Meting, OngeldigBericht, valideer  # noqa: E402
+
+VERSIE = "1.0.0-mvp"
+INST = instellingen.laad()                 # weigert te starten in productie als er iets onveilig is
+log = instellingen.stel_logging_in(INST)
+log.info(f"GramIQ backend {VERSIE} in {INST.modus}modus")
+for _probleem in ([] if INST.productie else INST.problemen()):
+    log.info(f"  (demo) niet geschikt voor productie: {_probleem}")
+BAK_ID = Path(pattern=r"^\d{1,3}$", description="nummer van de bak, bv. 01")
 
 
 @asynccontextmanager
@@ -31,16 +57,15 @@ async def levensloop(_app):
     db.sluit()
 
 
-app = FastAPI(title="GramIQ backend", lifespan=levensloop)
+app = FastAPI(title="GramIQ backend", version=VERSIE, lifespan=levensloop)
 
-# CORS toegevoegd zodat onze React frontend mag communiceren met deze backend
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS: het dashboard draait op hetzelfde adres en heeft geen CORS nodig. Enkel expliciet
+# toegelaten origins (GRAMIQ_CORS_ORIGINS), nooit "*", en enkel lezen (GET).
+if INST.cors_origins:
+    app.add_middleware(CORSMiddleware, allow_origins=INST.cors_origins, allow_credentials=True,
+                       allow_methods=["GET"], allow_headers=["Authorization"])
+# login, rate limit, beveiligingsheaders, /docs uit in productie (als laatste = buitenste laag)
+app.add_middleware(BeveiligingsMiddleware, inst=INST)
 
 # ---------------------------------------------------------------- AI-model
 # laad_pakket gebruikt de draagbare JSON-versie (werkt met elke scikit-learn-versie)
@@ -52,14 +77,14 @@ try:
     MODEL, MODEL_BRON = laad_pakket("model_leeg", AI_MAP)
     with open(os.path.join(AI_MAP, "model_rapport.json")) as f:
         RAPPORT = json.load(f)
-    print(f"AI-model geladen (ai/{MODEL_BRON})")
+    log.info(f"AI-model geladen (ai/{MODEL_BRON})")
 except Exception as e:  # model ontbreekt
     MODEL = None
-    print(f"!! AI-model niet geladen ({e}). Gebruik baseline. "
+    log.warning(f"!! AI-model niet geladen ({e}). Gebruik baseline. "
           f"Train opnieuw met: cd ai && python genereer_dataset.py && python train_model.py")
 
 PROFIELEN = laad_vraagprofiel()   # data/vraagprofiel.json (gemaakt door ai/genereer_dataset.py)
-print(f"Vraagprofiel geladen voor bakken: {sorted(PROFIELEN) or 'geen'}")
+log.info(f"Vraagprofiel geladen voor bakken: {sorted(PROFIELEN) or 'geen'}")
 
 # ---------------------------------------------------------------- bestelmodel (#20)
 BESTEL = None
@@ -70,25 +95,30 @@ try:
     BESTEL = {"model": _bestel_model, "bron": _bestel_bron}
     with open(os.path.join(AI_MAP, "bestel_rapport.json")) as f:
         BESTEL["rapport"] = json.load(f)
-    print(f"Bestelmodel geladen (ai/{_bestel_bron}); dagcijfers voorbereiden ...")
+    log.info(f"Bestelmodel geladen (ai/{_bestel_bron}); dagcijfers voorbereiden ...")
     BESTEL["features"] = bestelmodel.bouw_features().set_index(["item_code", "datum"]).sort_index()
     BESTEL["cache"] = {}
 except Exception as e:
-    print(f"!! Bestelmodel niet geladen ({e}). Train met: cd ai && python bestelmodel.py")
+    log.warning(f"!! Bestelmodel niet geladen ({e}). Train met: cd ai && python bestelmodel.py")
     BESTEL = None
 
 # ---------------------------------------------------------------- database
 db = Database()
 if db.vul_standaard(PRODUCTEN, PRODUCT_CODE):
-    print("Nieuwe database aangemaakt met de standaard producten en weegschalen.")
-print(f"Database: {db.pad}")
+    log.info("Nieuwe database aangemaakt met de standaard producten en weegschalen.")
+log.info(f"Database: {os.path.basename(db.pad)}")
 atexit.register(db.sluit)
+
+MONITOR = AiMonitor(db, (RAPPORT or {}).get("Test (jan-jun 2023)"),
+                    (BESTEL or {}).get("rapport", {}).get("test (jan-jun 2023)", {}).get("alle_producten"),
+                    webhook=INST.alarm_webhook)
 
 lock = threading.Lock()
 config = {}           # weegschaal_id -> product + tarra (uit de database)
 historiek = {}        # bak_id -> BakHistoriek
 laatste_metingen = {}  # bak_id -> dict voor het dashboard
 laatste_voorspel_minuut = {}
+huidige_dag = {"datum": None}   # datum van de laatste meting, om na elke dag de bestelling te evalueren
 
 TIJD_FORMAAT = "%Y-%m-%d %H:%M:%S"
 
@@ -152,36 +182,65 @@ def dashboard_info(bak_id: str, h: BakHistoriek, ruw: float, timestamp: str) -> 
     }
 
 
-def verwerk(data: dict):
-    bak_id = str(data.get("bak_id", "")).strip().zfill(2)
-    if not str(data.get("bak_id", "")).strip() or "gewicht_gram" not in data:
-        return
-    ts = datetime.strptime(data["timestamp"], TIJD_FORMAAT)
+def verwerk_bericht(topic: str | None, payload) -> bool:
+    """Eén MQTT-bericht: eerst controleren, dan pas verwerken. Gooit nooit een fout.
+
+    Geeft True terug als het bericht aanvaard werd."""
+    try:
+        m = valideer(topic, payload, min_gewicht=INST.min_gewicht_gram, max_gewicht=INST.max_gewicht_gram,
+                     max_bytes=INST.max_bericht_bytes, nu=datetime.now() if INST.tijdcontrole else None,
+                     max_toekomst_s=INST.max_toekomst_s, max_verleden_s=INST.max_verleden_s)
+        verwerk(m)
+        return True
+    except OngeldigBericht as e:
+        MONITOR.bericht_geweigerd(e.reden, topic or "")
+        log.debug(f"Bericht geweigerd ({e}) op {topic}")
+    except Exception as e:  # noqa: BLE001 - één slecht bericht mag de backend nooit stoppen
+        MONITOR.bericht_geweigerd("interne_fout", topic or "")
+        log.exception(f"Fout bij verwerken bericht op {topic}: {e}")
+    return False
+
+
+def verwerk(m: Meting):
+    """Verwerk een GECONTROLEERDE meting (zie validatie.valideer)."""
+    bak_id, ts, ruw = m.bak_id, m.tijd, m.gewicht_gram
     t = _ts(ts)
-    ruw = float(data["gewicht_gram"])
     with lock:
         if bak_id not in config:
             herlaad_config()            # misschien net in de database toegevoegd
         c = config.get(bak_id)
         if c is None:
-            db.registreer_onbekende_weegschaal(bak_id, data["timestamp"])
+            db.registreer_onbekende_weegschaal(bak_id, m.timestamp)
             herlaad_config()
-            print(f"Nieuwe weegschaal {bak_id} geregistreerd; koppel er nog een product aan.")
+            log.info(f"Nieuwe weegschaal {bak_id} geregistreerd; koppel er nog een product aan.")
+            MONITOR.bericht_ontvangen(bak_id, gekoppeld=False)
             return
         if not c["actief"] or c["product_id"] is None:
+            MONITOR.bericht_ontvangen(bak_id, gekoppeld=False)
             return                      # nog geen product gekoppeld -> niets te berekenen
 
         h = historiek.get(bak_id)
-        if h is None or (h.laatste_t is not None and t < h.laatste_t - 60):
-            # nieuwe bak of simulator herstart -> opnieuw beginnen
+        if h is not None and h.laatste_t is not None and t < h.laatste_t - 60:
+            if INST.productie:
+                # in productie loopt de klok enkel vooruit: een oud bericht is een replay of een fout
+                raise OngeldigBericht("tijdstip_achteruit", f"bak {bak_id}")
+            h = None                    # demo: simulator herstart -> opnieuw beginnen
+        if h is None:
             h = historiek[bak_id] = nieuwe_historiek(bak_id)
             laatste_voorspel_minuut.pop(bak_id, None)
         h.voeg_toe(t, ruw - c["tarra_gram"])
+        MONITOR.bericht_ontvangen(bak_id)
 
         info = laatste_metingen.get(bak_id, {})
-        info.update(dashboard_info(bak_id, h, data["gewicht_gram"], data["timestamp"]))
-        db.bewaar_meting(bak_id, c["product_id"], data["timestamp"], ruw,
+        info.update(dashboard_info(bak_id, h, ruw, m.timestamp))
+        db.bewaar_meting(bak_id, c["product_id"], m.timestamp, ruw,
                          round(max(h.gefilterd, 0.0), 1), info["pct_vol"], info["stuks"])
+
+        datum = m.timestamp[:10]
+        if huidige_dag["datum"] is not None and datum > huidige_dag["datum"]:
+            threading.Thread(target=evalueer_bestelling, args=(huidige_dag["datum"],), daemon=True).start()
+        if huidige_dag["datum"] is None or datum > huidige_dag["datum"]:
+            huidige_dag["datum"] = datum
 
         # voorspelling 1x per gesimuleerde minuut
         minuut = int(t // 60)
@@ -198,9 +257,44 @@ def verwerk(data: dict):
                 v["verbruik_g_per_min"] = round(f["verbruik_30"], 1)
                 info["voorspelling"] = v
                 db.bewaar_voorspelling(bak_id, ts.strftime("%Y-%m-%d %H:%M"), v)
+                MONITOR.voorspelling(
+                    bak_id, t, info["pct_vol"], v["minuten"],
+                    _ts(tel_open_minuten_op(t, v["minuten"])), _ts(tel_open_minuten_op(t, v["minuten_min"])),
+                    _ts(tel_open_minuten_op(t, v["minuten_max"])), _ts(tel_open_minuten_op(t, f["baseline_min"])),
+                    f.get("drukte"), MAX_HORIZON_MIN)
         vm = info.get("voorspelling")
         info["status"] = bepaal_status(info["pct_vol"], vm["minuten"] if vm else None)
         laatste_metingen[bak_id] = info
+        MONITOR.meting(bak_id, t, info["pct_vol"], h.laatste_bijvulling_t)
+
+
+def verkocht_kg(item_code: int, datum: str) -> float:
+    """Echt verkochte kg van een product op een dag.
+
+    Demo: uit de kassadata van de dataset. In productie is dit het enige koppelpunt met de
+    kassa-export van de winkel (zie productie/TECHNISCH.md)."""
+    tx = echte_data.transacties()
+    d = pd.Timestamp(datum)
+    dag = tx[(tx.ts >= d) & (tx.ts < d + pd.Timedelta(days=1)) & ~tx.is_retour & (tx.item_code == item_code)]
+    return float(dag.kg.sum())
+
+
+def evalueer_bestelling(datum: str):
+    """AI-Ops: na afloop van een dag het bestelvoorstel naast de echte verkoop leggen."""
+    if BESTEL is None:
+        return
+    try:
+        for bak_id, c in sorted(config.items()):
+            code = PRODUCTEN.get(bak_id, {}).get("item_code")
+            if code is None or c["product_id"] is None:
+                continue
+            v = bestelvoorstel(code, pd.Timestamp(datum))
+            if v is None:
+                continue
+            MONITOR.bestelling_geevalueerd(datum, bak_id, v["verwacht_kg"], v["veilig_kg"],
+                                           round(verkocht_kg(code, datum), 1))
+    except Exception as e:  # noqa: BLE001
+        log.exception(f"Bestel-evaluatie voor {datum} mislukt: {e}")
 
 
 def herstel_uit_database():
@@ -233,7 +327,7 @@ def herstel_uit_database():
         vm = info["voorspelling"]
         info["status"] = bepaal_status(info["pct_vol"], vm["minuten"] if vm else None)
         laatste_metingen[bak_id] = info
-        print(f"  Bak {bak_id} hersteld uit database ({len(rijen)} metingen van {laatste['tijdstip'][:10]})")
+        log.info(f"  Bak {bak_id} hersteld uit database ({len(rijen)} metingen van {laatste['tijdstip'][:10]})")
 
 
 # ---------------------------------------------------------------- MQTT
@@ -243,31 +337,34 @@ MQTT_STATUS = {"verbonden": False, "broker": None, "berichten": 0}
 def on_connect(client, userdata, flags, rc):
     if rc == 0:
         MQTT_STATUS["verbonden"] = True
-        client.subscribe("gramiq/weegschaal/#")   # na elke (her)verbinding opnieuw abonneren
-        print(f"MQTT verbonden met {MQTT_STATUS['broker']}, luistert op gramiq/weegschaal/#")
+        client.subscribe("gramiq/weegschaal/+")   # na elke (her)verbinding opnieuw abonneren
+        log.info(f"MQTT verbonden met {MQTT_STATUS['broker']}"
+                 f"{' (TLS)' if INST.mqtt_tls else ''}, luistert op gramiq/weegschaal/+")
     else:
-        print(f"MQTT-broker weigert de verbinding (code {rc})")
+        # 4 = foute gebruikersnaam/wachtwoord, 5 = niet toegelaten
+        log.error(f"MQTT-broker weigert de verbinding (code {rc}"
+                  f"{': login fout' if rc in (4, 5) else ''})")
 
 
 def on_disconnect(client, userdata, rc):
     if MQTT_STATUS["verbonden"]:
-        print("MQTT-verbinding verbroken, opnieuw proberen ...")
+        log.warning("MQTT-verbinding verbroken, opnieuw proberen ...")
     MQTT_STATUS["verbonden"] = False
 
 
 def on_message(client, userdata, msg):
     MQTT_STATUS["berichten"] += 1
-    try:
-        verwerk(json.loads(msg.payload.decode()))
-    except Exception as e:
-        print(f"Fout bij verwerken bericht: {e}")
+    verwerk_bericht(msg.topic, msg.payload)
 
 
 def start_mqtt():
-    host = os.environ.get("MQTT_HOST", "localhost")
-    poort = int(os.environ.get("MQTT_POORT", "1883"))
+    host, poort = INST.mqtt_host, INST.mqtt_poort
     MQTT_STATUS["broker"] = f"{host}:{poort}"
-    mqtt_client = mqtt.Client()
+    mqtt_client = mqtt.Client(client_id=f"gramiq-backend-{os.getpid()}")
+    if INST.mqtt_gebruiker:
+        mqtt_client.username_pw_set(INST.mqtt_gebruiker, INST.mqtt_wachtwoord)
+    if INST.mqtt_tls:
+        mqtt_client.tls_set(ca_certs=INST.mqtt_ca, cert_reqs=ssl.CERT_REQUIRED, tls_version=ssl.PROTOCOL_TLS_CLIENT)
     mqtt_client.on_connect = on_connect
     mqtt_client.on_disconnect = on_disconnect
     mqtt_client.on_message = on_message
@@ -277,26 +374,64 @@ def start_mqtt():
         mqtt_client.connect_async(host, poort, 60)
         mqtt_client.loop_forever(retry_first_connection=True)
     except Exception as e:
-        print(f"Kan niet verbinden met MQTT: {e}")
+        log.error(f"Kan niet verbinden met MQTT: {e}")
+
+
+def aiops_lus():
+    """Elke minuut de AI-kwaliteit beoordelen, zodat een alarm ook komt als niemand kijkt."""
+    while True:
+        time.sleep(60)
+        try:
+            MONITOR.rapport()
+        except Exception as e:  # noqa: BLE001
+            log.exception(f"AI-Ops-controle mislukt: {e}")
 
 
 with lock:
     herstel_uit_database()
 if os.environ.get("GRAMIQ_GEEN_MQTT") != "1":
     threading.Thread(target=start_mqtt, daemon=True).start()
+    threading.Thread(target=aiops_lus, daemon=True).start()
+START_TIJD = time.time()
 
 
 def _status():
     with lock:
         tijden = [v["timestamp"] for v in laatste_metingen.values()]
-    return {"status": "GramIQ Backend is online", "ai_model": MODEL is not None, "ai_model_bron": MODEL_BRON,
-            "bestelmodel": BESTEL is not None, "database": db.pad,
-            "mqtt": dict(MQTT_STATUS), "simulatietijd": max(tijden) if tijden else None}
+    # bewust geen databasepad, gebruikersnaam of broker-wachtwoord in het antwoord
+    return {"status": "GramIQ Backend is online", "versie": VERSIE, "modus": INST.modus,
+            "ai_model": MODEL is not None, "ai_model_bron": MODEL_BRON, "bestelmodel": BESTEL is not None,
+            "mqtt": {"verbonden": MQTT_STATUS["verbonden"], "berichten": MQTT_STATUS["berichten"],
+                     "tls": INST.mqtt_tls, "login": bool(INST.mqtt_gebruiker)},
+            "simulatietijd": max(tijden) if tijden else None}
 
 
 @app.get("/api/status")
 def get_status():
     return _status()
+
+
+@app.get("/api/health")
+def get_health():
+    """Voor monitoring (uptime-check, Docker healthcheck). Zonder login, lekt niets.
+
+    200 = alles werkt, 503 = backend draait maar een onderdeel is stuk (bv. geen MQTT)."""
+    from fastapi.responses import JSONResponse
+    try:
+        db_ok = db.integriteit_snel()
+    except Exception:  # noqa: BLE001
+        db_ok = False
+    mqtt_ok = MQTT_STATUS["verbonden"] or os.environ.get("GRAMIQ_GEEN_MQTT") == "1"
+    ok = db_ok and mqtt_ok
+    return JSONResponse({"status": "ok" if ok else "degraded", "database": db_ok, "mqtt": mqtt_ok,
+                         "ai_model": MODEL is not None, "uptime_s": int(time.time() - START_TIJD)},
+                        status_code=200 if ok else 503)
+
+
+@app.get("/api/aiops")
+def get_aiops():
+    """AI-Ops: hoe goed waren de voorspellingen echt, de laatste 7 dagen? Plus datakwaliteit en drift."""
+    return MONITOR.rapport()
 
 
 @app.get("/api/bakken")
@@ -306,7 +441,7 @@ def get_bakken():
 
 
 @app.get("/api/historiek/{bak_id}")
-def get_historiek(bak_id: str, uren: float = Query(4, gt=0, le=24 * 31)):
+def get_historiek(bak_id: str = BAK_ID, uren: float = Query(4, gt=0, le=24 * 31)):
     """Gefilterd gewicht + voorspelling per minuut, de laatste `uren` tot de laatste meting."""
     bak_id = bak_id.zfill(2)
     with lock:
@@ -319,7 +454,9 @@ def get_historiek(bak_id: str, uren: float = Query(4, gt=0, le=24 * 31)):
 
 
 @app.get("/api/metingen/{bak_id}")
-def get_metingen(bak_id: str, van: str | None = None, tot: str | None = None,
+def get_metingen(bak_id: str = BAK_ID,
+                 van: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$"),
+                 tot: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$"),
                  limiet: int = Query(1000, gt=0, le=100000)):
     """Ruwe opgeslagen metingen, bv. ?van=2026-10-24 08:00:00&tot=2026-10-24 12:00:00"""
     return db.metingen(bak_id.zfill(2), van, tot, limiet)
@@ -429,9 +566,9 @@ def _klok(d: datetime, vandaag: datetime) -> dict:
 
 
 @app.get("/api/lab/leeg")
-def lab_leeg(bak: str = "01", kg: float = Query(6.0, ge=0, le=60), tijd: str = "14:00",
+def lab_leeg(bak: str = Query("01", pattern=r"^\d{1,3}$"), kg: float = Query(6.0, ge=0, le=60), tijd: str = Query("14:00", max_length=5),
              weekdag: int = Query(5, ge=0, le=6), drukte: float = Query(1.0, ge=0.2, le=5),
-             bijgevuld: str = "08:30"):
+             bijgevuld: str = Query("08:30", max_length=5)):
     """Wat als ...? Vul zelf de toestand van een bak in; het AI-model voorspelt wanneer die leeg is.
 
     `drukte` = hoeveel drukker dan normaal het vandaag is (1 = een gewone dag voor die weekdag).
@@ -535,7 +672,8 @@ def lab_producten():
 
 
 @app.get("/api/lab/bestelling")
-def lab_bestelling(product: int = PRODUCTEN["01"]["item_code"], datum: str = "2023-06-03"):
+def lab_bestelling(product: int = PRODUCTEN["01"]["item_code"],
+                   datum: str = Query("2023-06-03", pattern=r"^\d{4}-\d{2}-\d{2}$")):
     """Bestelvoorstel voor één product op een gekozen dag, naast wat er die dag echt verkocht werd."""
     if BESTEL is None:
         raise HTTPException(503, "Bestelmodel niet geladen")
