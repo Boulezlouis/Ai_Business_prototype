@@ -150,7 +150,7 @@ export default function Beheer({ api }) {
         <label style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <strong>Beheerderscode</strong>
           <input className="lab-tijd" type="password" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)}
-            placeholder="niet nodig in de demo" />
+            placeholder="enkel voor de beheerder" />
         </label>
         <p className="lab-uitleg">
           De code blijft enkel in deze pagina en verdwijnt bij herladen. Na 10 foute pogingen wacht je een minuut.

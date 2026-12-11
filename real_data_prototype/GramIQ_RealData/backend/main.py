@@ -48,7 +48,8 @@ from weegschaal_model import OPENING_UUR, PRODUCT_CODE, PRODUCTEN, SLUITING_UUR,
 from database import Database  # noqa: E402
 import config as instellingen  # noqa: E402  (niet "config": die naam is de weegschaalconfig)
 from aiops import AiMonitor  # noqa: E402
-from beveiliging import BeveiligingsMiddleware, controleer_beheer  # noqa: E402
+from beveiliging import (SESSIE_COOKIE, SESSIES, BeveiligingsMiddleware, controleer_aanmelding,  # noqa: E402
+                         controleer_beheer, cookie_uit, is_aangemeld)
 from validatie import Meting, OngeldigBericht, valideer  # noqa: E402
 
 VERSIE = "1.0.0-mvp"
@@ -426,6 +427,49 @@ def _status():
             "mqtt": {"verbonden": MQTT_STATUS["verbonden"], "berichten": MQTT_STATUS["berichten"],
                      "tls": INST.mqtt_tls, "login": bool(INST.mqtt_gebruiker)},
             "simulatietijd": max(tijden) if tijden else None}
+
+
+# ---------------------------------------------------------------- aanmelden
+class LoginIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    gebruiker: str = Field(max_length=100)
+    wachtwoord: str = Field(max_length=200)
+
+
+def _headers(request: Request) -> dict:
+    return {k: v for k, v in request.headers.raw}
+
+
+@app.get("/api/sessie")
+def get_sessie(request: Request):
+    """Voor de aanmeldpagina: is er een login nodig, en ben ik aangemeld? (zonder login bereikbaar)"""
+    return {"login_vereist": INST.login_aan, "aangemeld": is_aangemeld(INST, _headers(request))}
+
+
+@app.post("/api/login")
+def login(invoer: LoginIn, request: Request):
+    """Aanmelden met de filiaallogin; zet een sessiecookie (HttpOnly, SameSite=Strict, Secure in productie)."""
+    if not INST.login_aan:
+        return {"aangemeld": True}
+    fout = controleer_aanmelding(INST, invoer.gebruiker, invoer.wachtwoord,
+                                 request.client.host if request.client else "?")
+    if fout:
+        raise HTTPException(*fout)
+    oud = cookie_uit(_headers(request))
+    SESSIES.einde(oud)                     # nieuw token bij elke aanmelding (geen session fixation)
+    antwoord = JSONResponse({"aangemeld": True})
+    antwoord.set_cookie(SESSIE_COOKIE, SESSIES.nieuw(), max_age=SESSIES.duur_s, httponly=True,
+                        samesite="strict", secure=INST.productie, path="/")
+    log.info("Aangemeld vanaf %s", request.client.host if request.client else "?")
+    return antwoord
+
+
+@app.post("/api/logout")
+def logout(request: Request):
+    SESSIES.einde(cookie_uit(_headers(request)))
+    antwoord = JSONResponse({"aangemeld": False})
+    antwoord.delete_cookie(SESSIE_COOKIE, path="/", httponly=True, samesite="strict", secure=INST.productie)
+    return antwoord
 
 
 @app.get("/api/status")

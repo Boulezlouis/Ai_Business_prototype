@@ -25,7 +25,7 @@
 
 - **Fail closed:** met `GRAMIQ_MODUS=productie` weigert de backend te starten zonder login, met een wachtwoord korter dan 12 tekens, zonder TLS naar de broker, met CORS `*` of met `/docs` aan (`backend/config.py`).
 - **Ook de demo** draait nu met login op de broker: `start.py` maakt bij elke start nieuwe willekeurige wachtwoorden.
-- **HTTP:** login (HTTP Basic, vergelijking in constante tijd), rate limit, Content-Security-Policy zonder externe bronnen, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, `Cache-Control: no-store` op de API, HSTS via Caddy, geen `Server`-header.
+- **HTTP:** aanmeldpagina met sessiecookie (HttpOnly, SameSite=Strict, Secure, 12 uur geldig, server-side ongeldig bij afmelden, nieuw token bij elke aanmelding; na 10 foute pogingen per minuut 429), HTTP Basic enkel nog voor scripts en monitoring (vergelijking in constante tijd), rate limit, Content-Security-Policy zonder externe bronnen, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, `Cache-Control: no-store` op de API, HSTS via Caddy, geen `Server`-header.
 - **Afhankelijkheden:** vastgepinde versies (`deploy/requirements-prod.txt`), wekelijkse scan met `pip-audit`, `npm audit` en `bandit` in CI.
 - **Geheimen:** nooit in git (`deploy/.gitignore`: `.env`, `certs/`, `wachtwoorden`); MQTT-wachtwoorden gehasht in Mosquitto; CA-sleutel offline bewaren.
 

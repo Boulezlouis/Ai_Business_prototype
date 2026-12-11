@@ -104,3 +104,22 @@ body {
 .lab-oordeel { font-size: .95rem; color: #2c3e50; display: flex; flex-direction: column; gap: 4px; }
 .lab-oordeel.goed strong { color: #1e8449; }
 .lab-oordeel.tekort strong { color: #c0392b; }
+
+/* ------------------------------------------------------------ aanmelden */
+.login { min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+  background: linear-gradient(160deg, #eaf4ee 0%, #f4f7f6 55%, #e8f0f7 100%); }
+.login-kaart { width: 100%; max-width: 360px; background: #fff; border-radius: 16px; padding: 34px 30px 26px;
+  box-shadow: 0 12px 32px rgba(44, 62, 80, .12); display: flex; flex-direction: column; box-sizing: border-box; }
+.login-logo { font-size: 2.4rem; text-align: center; }
+.login-kaart h1 { margin: 4px 0 2px; text-align: center; color: #2c3e50; font-size: 1.7rem; }
+.login-sub { margin: 0 0 22px; text-align: center; color: #7f8c8d; font-size: .9rem; }
+.login-kaart label { font-size: .85rem; color: #555; font-weight: 600; margin: 0 0 6px; }
+.login-kaart input { font: inherit; padding: 11px 12px; border: 1px solid #dfe6e9; border-radius: 9px; margin-bottom: 14px; }
+.login-kaart input:focus-visible, .login-kaart button:focus-visible { outline: 2px solid #2980b9; outline-offset: 2px; }
+.login-fout { min-height: 1.2em; color: #c0392b; font-size: .85rem; margin: -4px 0 10px; }
+.login-kaart button { font: inherit; font-weight: 700; padding: 12px; border: 0; border-radius: 9px; background: #27ae60; color: #fff; cursor: pointer; }
+.login-kaart button:hover:not(:disabled) { background: #219150; }
+.login-kaart button:disabled { opacity: .6; cursor: default; }
+.login-voet { margin: 18px 0 0; text-align: center; color: #95a5a6; font-size: .78rem; line-height: 1.5; }
+.afmelden { margin-left: auto; font: inherit; font-size: .85rem; padding: 4px 12px; border-radius: 8px; border: 1px solid #dfe6e9; background: #fff; color: #2c3e50; cursor: pointer; }
+.afmelden:hover { border-color: #c0392b; color: #c0392b; }

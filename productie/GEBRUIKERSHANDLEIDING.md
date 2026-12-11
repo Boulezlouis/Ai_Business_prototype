@@ -30,8 +30,9 @@ Contact bij problemen (invullen bij installatie):
 
 ## Pagina 2: het dashboard
 
-**Openen:** op de tablet, favoriet *GramIQ* (of `https://gramiq.winkel.lan`). Log in met de
-filiaallogin (die staat in de wachtwoordkluis van de filiaalmanager, niet op een briefje bij de tablet).
+**Openen:** op de tablet, favoriet *GramIQ* (of `https://gramiq.winkel.lan`). Meld je aan op de
+aanmeldpagina met de filiaallogin (die staat in de wachtwoordkluis van de filiaalmanager, niet op een briefje
+bij de tablet). Na 12 uur of met de knop **Afmelden** meld je opnieuw aan.
 
 ### Tabblad 📡 Live winkel
 
@@ -91,7 +92,8 @@ het merkt dat het veel drukker is dan normaal.
 
 | Wat zie je? | Wat doe je? |
 |---|---|
-| Inlogvenster blijft terugkomen | Wachtwoord nakijken (hoofdletters). Na veel foute pogingen even wachten (1 minuut). |
+| *Gebruikersnaam of wachtwoord klopt niet* | Wachtwoord nakijken (hoofdletters). Na 10 foute pogingen even wachten (1 minuut). |
+| Plots terug op de aanmeldpagina | De sessie is verlopen (na 12 uur) of de computer is herstart: opnieuw aanmelden. |
 | *Backend niet bereikbaar* bovenaan | Wacht 2 minuten (herstart vanzelf). Blijft het: bel Lidl IT. Werk intussen zoals vroeger. |
 | Eén bak verandert niet meer, of *stil gevallen* in het paneel | Kijk of de weegschaal stroom heeft en of er niets onder klem zit. Blijft het: meld het aan de filiaalmanager. |
 | Gewicht klopt duidelijk niet (bv. lege bak toont 3 kg) | Iets ligt op de weegschaal of de bak staat scheef. Blijft het: melden (opnieuw kalibreren). |

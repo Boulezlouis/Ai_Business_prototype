@@ -74,11 +74,12 @@ Volledige lijst met uitleg: docstring van `backend/config.py`. De belangrijkste:
 
 ## API
 
-Alle routes vragen een login (behalve `/api/health`). In demomodus staat de interactieve documentatie op `/docs`.
+Alle routes vragen een login (behalve `/api/health`, `/api/sessie`, `/api/login` en `/api/logout`). Het dashboard zelf (HTML/JS) laadt zonder login, maar toont dan enkel de aanmeldpagina. In demomodus staat de interactieve documentatie op `/docs`.
 
 | Route | Doel |
 |---|---|
 | `GET /api/health` | Monitoring: 200 = ok, 503 = onderdeel stuk (database of MQTT). Zonder login, zonder details |
+| `GET /api/sessie`, `POST /api/login`, `POST /api/logout` | Aanmeldpagina: login nodig? aangemeld? Aanmelden zet een sessiecookie (HttpOnly, SameSite=Strict, Secure in productie, 12 u); scripts gebruiken HTTP Basic |
 | `GET /api/status` | Versie, modus, modellen geladen, MQTT verbonden (geen paden of geheimen) |
 | `GET /api/bakken` | Huidige toestand en voorspelling per bak (dashboard, elke seconde) |
 | `GET /api/historiek/{bak}?uren=4` | Gewicht en voorspelling per minuut |

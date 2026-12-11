@@ -19,6 +19,8 @@ Voorbeelden:
     python start.py --snelheid 180              # 1 seconde = 3 minuten in de winkel
     python start.py --start "2023-01-20 08:30"  # de drukste dag van de testperiode
     python start.py --schoon                    # met een lege database beginnen
+    python start.py --login winkel:Groenten-2026! --beheercode Beheer-GramIQ-77
+                                                # zoals in productie: aanmeldpagina + beheerderscode
 """
 from __future__ import annotations
 
@@ -277,6 +279,9 @@ def main():
     ap.add_argument("--geen-browser", action="store_true", help="de browser niet automatisch openen")
     ap.add_argument("--geen-simulator", action="store_true", help="enkel broker + backend (bv. met echte weegschalen)")
     ap.add_argument("--bouw", action="store_true", help="het dashboard altijd opnieuw bouwen (Node.js nodig)")
+    ap.add_argument("--login", metavar="GEBRUIKER:WACHTWOORD",
+                    help="dashboard met aanmeldpagina, zoals in productie (bv. --login winkel:groenten-2026)")
+    ap.add_argument("--beheercode", help="beheerderscode voor het tabblad Beheer (zoals in productie)")
     ap.add_argument("--opnieuw", action="store_true", help=".venv opnieuw aanmaken en alles opnieuw installeren")
     ap.add_argument("--installeer", action="store_true", help="enkel installeren, niets starten")
     args = ap.parse_args()
@@ -303,6 +308,13 @@ def main():
     ww_backend, ww_sim = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
     env_broker = dict(env, MQTT_GEBRUIKERS=f"backend:{ww_backend},simulator:{ww_sim}")
     env_backend = dict(env, MQTT_GEBRUIKER="backend", MQTT_WACHTWOORD=ww_backend)
+    if args.login:
+        gebruiker, _, wachtwoord = args.login.partition(":")
+        if not gebruiker or not wachtwoord:
+            stop_met_fout("--login verwacht GEBRUIKER:WACHTWOORD, bv. --login winkel:groenten-2026")
+        env_backend.update(GRAMIQ_DASHBOARD_GEBRUIKER=gebruiker, GRAMIQ_DASHBOARD_WACHTWOORD=wachtwoord)
+    if args.beheercode:
+        env_backend["GRAMIQ_BEHEER_WACHTWOORD"] = args.beheercode
     env_sim = dict(env, MQTT_GEBRUIKER="simulator", MQTT_WACHTWOORD=ww_sim)
     processen: list[Proces] = []
 
@@ -321,7 +333,8 @@ def main():
         if poort_in_gebruik(args.mqtt_poort):
             zeg(f"  {K.groen}OK{K.uit} er draait al een broker op poort {args.mqtt_poort} (bv. Mosquitto); die wordt gebruikt")
             # externe broker: login uit de eigen omgevingsvariabelen (MQTT_GEBRUIKER/MQTT_WACHTWOORD), indien gezet
-            env_backend, env_sim = env, env
+            env_backend = {k: v for k, v in env_backend.items() if k not in ("MQTT_GEBRUIKER", "MQTT_WACHTWOORD")}
+            env_sim = env
         else:
             processen.append(Proces("mqtt", K.paars, [py, "mqtt_broker.py", "--poort", str(args.mqtt_poort)], APP,
                                     env_broker))
@@ -346,7 +359,7 @@ def main():
         processen.append(backend)
         url = f"http://127.0.0.1:{poort}"
         einde = time.time() + 240
-        while not http_ok(url + "/api/status"):
+        while not http_ok(url + "/api/sessie"):   # zonder login bereikbaar
             if not backend.leeft():
                 stop_met_fout("De backend is gestopt tijdens het opstarten (zie de meldingen hierboven).")
             if time.time() > einde:
@@ -367,6 +380,8 @@ def main():
         zeg(f"\n  {K.groen}{lijn}{K.uit}")
         zeg(f"  {K.groen}{K.vet}GramIQ draait!{K.uit}")
         zeg(f"    Dashboard + AI-lab   {K.vet}{url}{K.uit}")
+        if args.login:
+            zeg(f"    Aanmelden            gebruiker {K.vet}{args.login.partition(':')[0]}{K.uit} + het wachtwoord van --login")
         zeg(f"    API (uitproberen)    {url}/docs")
         zeg(f"    3D-winkel + spel     docs/index.html  of  https://jonaskee.github.io/Ai_Business_prototype/")
         zeg("    Stoppen              Ctrl+C")

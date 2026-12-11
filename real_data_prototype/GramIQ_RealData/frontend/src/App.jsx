@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import AiLab from './AiLab.jsx';
 import Beheer from './Beheer.jsx';
+import Login from './Login.jsx';
 import { schrijf } from './schrijf.js';
 
 // Leeg = hetzelfde adres als het dashboard (de backend serveert het, of de Vite-proxy bij npm run dev).
@@ -282,7 +283,7 @@ function AiKwaliteit({ data }) {
   );
 }
 
-function StatusBalk({ status }) {
+function StatusBalk({ status, onAfmelden }) {
   if (status === undefined) return <div className="statusbalk">Verbinden met de backend …</div>;
   if (!status) return <div className="statusbalk"><span className="stip rood" />Backend niet bereikbaar. Draait start.py nog?</div>;
   const m = status.mqtt || {};
@@ -293,11 +294,12 @@ function StatusBalk({ status }) {
       <span>📡 {new Intl.NumberFormat('nl-BE').format(m.berichten || 0)} metingen ontvangen</span>
       <span>🕐 {t ? `winkeltijd ${WEEKDAG_KORT[t.getDay()]} ${t.toLocaleDateString('nl-BE')} ${t.toTimeString().slice(0, 5)}` : 'wachten op de simulator …'}</span>
       <span>🤖 {status.ai_model ? 'AI-model geladen' : 'geen AI-model (baseline)'}</span>
+      {onAfmelden && <button className="afmelden" onClick={onAfmelden}>Afmelden</button>}
     </div>
   );
 }
 
-function App() {
+function Dashboard({ onAfmelden, onVerlopen }) {
   const [bakken, setBakken] = useState({});
   const [geselecteerd, setGeselecteerd] = useState('01');
   const [history, setHistory] = useState([]);
@@ -315,7 +317,10 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const haal = () => fetch(`${API}/api/status`).then(r => r.json()).then(setStatus).catch(() => setStatus(null));
+    // 401 = sessie verlopen (na 12 uur of na een herstart van de backend): terug naar de aanmeldpagina
+    const haal = () => fetch(`${API}/api/status`)
+      .then(r => { if (r.status === 401) { onVerlopen(); return undefined; } return r.json(); })
+      .then(d => d !== undefined && setStatus(d)).catch(() => setStatus(null));
     haal();
     const i = setInterval(haal, 2000);
     return () => clearInterval(i);
@@ -367,7 +372,7 @@ function App() {
           Weegschalen onder 4 groentebakken, gevoed met echte verkopen van een supermarkt (2020–2023) ·
           AI-voorspelling wanneer elke bak leeg is · bestelvoorstel per dag
         </p>
-        <StatusBalk status={status} />
+        <StatusBalk status={status} onAfmelden={onAfmelden} />
         <nav className="tabs" aria-label="Onderdelen">
           <a href="#live" aria-current={tab === 'live' ? 'page' : undefined}>📡 Live winkel</a>
           <a href="#lab" aria-current={tab === 'lab' ? 'page' : undefined}>🧪 AI-lab: probeer zelf</a>
@@ -429,6 +434,24 @@ function App() {
       </>}
     </div>
   );
+}
+
+// Aanmelden vóór het dashboard (enkel als de backend een login vraagt, zoals in productie).
+function App() {
+  const [sessie, setSessie] = useState(undefined);
+  const controleer = () => fetch(`${API}/api/sessie`).then(r => r.json()).then(setSessie)
+    .catch(() => setSessie({ login_vereist: false, aangemeld: true, offline: true }));
+  useEffect(() => { controleer(); }, []);
+
+  if (sessie === undefined) return null;
+  if (sessie.login_vereist && !sessie.aangemeld) {
+    return <Login api={API} onAangemeld={() => setSessie({ ...sessie, aangemeld: true })} />;
+  }
+  const afmelden = sessie.login_vereist ? async () => {
+    await schrijf(API, 'POST', '/api/logout', {}).catch(() => {});
+    setSessie({ ...sessie, aangemeld: false });
+  } : null;
+  return <Dashboard onAfmelden={afmelden} onVerlopen={() => setSessie({ ...sessie, aangemeld: false })} />;
 }
 
 export default App;

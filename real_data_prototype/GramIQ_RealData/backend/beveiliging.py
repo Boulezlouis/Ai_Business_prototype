@@ -4,15 +4,20 @@ Beveiliging van de HTTP-kant (dashboard + API), als één ASGI-middleware.
 Volgorde per verzoek:
   1. /api/health is altijd bereikbaar (voor monitoring), zonder login, en lekt niets.
   2. /docs, /redoc en /openapi.json geven 404 als docs uit staan (standaard in productie).
-  3. Login (HTTP Basic) als GRAMIQ_DASHBOARD_GEBRUIKER/-WACHTWOORD ingesteld zijn.
-     Vergelijken in constante tijd (secrets.compare_digest) tegen timing-aanvallen.
-     Mislukte pogingen tellen mee voor de rate limit: brute force wordt na een minuut
-     vanzelf afgeremd.
-  4. Rate limit per IP-adres (sliding window van 60 s); 429 bij overschrijden.
-  5. Schrijfverzoeken (POST/PUT/...) enkel als JSON (415), hoogstens 8 KB (413) en enkel
+  3. Rate limit per IP-adres (sliding window van 60 s); 429 bij overschrijden.
+  4. Schrijfverzoeken: zie 6.
+  5. Login als GRAMIQ_DASHBOARD_GEBRUIKER/-WACHTWOORD ingesteld zijn, voor alles onder /api/
+     (behalve /api/health, /api/sessie, /api/login en /api/logout) en /docs. Twee manieren:
+       * het dashboard: aanmeldpagina -> POST /api/login -> sessiecookie (HttpOnly, SameSite=Strict,
+         Secure in productie, 12 uur geldig, server-side; afmelden maakt hem meteen ongeldig);
+       * scripts en monitoring: HTTP Basic (Authorization-header).
+     Het dashboard zelf (HTML/JS/CSS) is vrij te laden: het bevat geen gegevens, enkel de aanmeldpagina
+     en de code. Vergelijken in constante tijd (secrets.compare_digest); na 10 foute aanmeldingen per
+     minuut per IP: 429. Geen WWW-Authenticate-header meer: dus geen grijs pop-upvenster van de browser.
+  6. Schrijfverzoeken (POST/PUT/...) enkel als JSON (415), hoogstens 8 KB (413) en enkel
      vanaf het dashboard zelf (403 bij een vreemde Origin of Sec-Fetch-Site): bescherming tegen
      CSRF, want de browser stuurt de Basic-login automatisch mee, ook vanaf een andere website.
-  6. Beveiligingsheaders op elk antwoord: CSP zonder externe bronnen, geen framing,
+  7. Beveiligingsheaders op elk antwoord: CSP zonder externe bronnen, geen framing,
      geen MIME-sniffing, geen referrer, geen camera/micro/locatie.
 
 Werkt achter een reverse proxy (Caddy) als uvicorn met --proxy-headers draait,
@@ -22,6 +27,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import logging
 import secrets
 import threading
@@ -30,7 +36,10 @@ from collections import defaultdict, deque
 
 log = logging.getLogger("gramiq.beveiliging")
 
-OPEN_PADEN = {"/api/health"}
+OPEN_API = {"/api/health", "/api/sessie", "/api/login", "/api/logout"}   # zonder login bereikbaar
+SESSIE_COOKIE = "gramiq_sessie"
+SESSIE_DUUR_S = 12 * 3600       # één werkdag; daarna opnieuw aanmelden
+LOGIN_MAX_FOUTEN = 10           # foute aanmeldingen per IP per minuut, daarna 429
 DOCS_PADEN = {"/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
 
 # Het dashboard gebruikt enkel eigen scripts en stijlen (inline style-attributen van React
@@ -87,6 +96,80 @@ class RateLimiter:
 
 
 _beheer_fouten = RateLimiter()
+_login_fouten = RateLimiter()
+
+
+class Sessies:
+    """Sessies in het geheugen van de backend: enkel de SHA-256 van het token wordt bewaard.
+
+    Eén backendproces per winkel, dus geen gedeelde opslag nodig. Een herstart meldt iedereen af."""
+
+    def __init__(self, duur_s: int = SESSIE_DUUR_S):
+        self.duur_s = duur_s
+        self._s: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _h(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def nieuw(self) -> str:
+        token = secrets.token_urlsafe(32)
+        nu = time.monotonic()
+        with self._lock:
+            if len(self._s) > 5000:          # geheugen begrenzen
+                self._s = {k: v for k, v in self._s.items() if v > nu}
+            self._s[self._h(token)] = nu + self.duur_s
+        return token
+
+    def geldig(self, token: str | None) -> bool:
+        if not token or len(token) > 100:
+            return False
+        with self._lock:
+            einde = self._s.get(self._h(token))
+            if einde is None:
+                return False
+            if einde < time.monotonic():
+                del self._s[self._h(token)]
+                return False
+            return True
+
+    def einde(self, token: str | None):
+        if token:
+            with self._lock:
+                self._s.pop(self._h(token), None)
+
+
+SESSIES = Sessies()
+
+
+def cookie_uit(headers: dict, naam: str = SESSIE_COOKIE) -> str | None:
+    for deel in headers.get(b"cookie", b"").decode("latin-1").split(";"):
+        k, _, v = deel.strip().partition("=")
+        if k == naam:
+            return v
+    return None
+
+
+def controleer_aanmelding(inst, gebruiker: str, wachtwoord: str, ip: str) -> tuple[int, str] | None:
+    """POST /api/login. None = juist, anders (status, uitleg). Zelfde melding voor gebruiker en wachtwoord."""
+    if _login_fouten.aantal(ip) >= LOGIN_MAX_FOUTEN:
+        return 429, "Te veel foute pogingen, probeer over een minuut opnieuw"
+    ok_u = secrets.compare_digest(gebruiker.encode("utf-8", "replace"), (inst.dashboard_gebruiker or "").encode())
+    ok_w = secrets.compare_digest(wachtwoord.encode("utf-8", "replace"), (inst.dashboard_wachtwoord or "").encode())
+    if not (ok_u and ok_w):
+        _login_fouten.toegestaan(ip, 10**9)
+        log.warning("Mislukte aanmelding vanaf %s", ip)
+        return 401, "Gebruikersnaam of wachtwoord klopt niet"
+    return None
+
+
+def is_aangemeld(inst, headers: dict) -> bool:
+    """Geldige sessiecookie of geldige Basic-login (of er is geen login ingesteld)."""
+    if not inst.login_aan:
+        return True
+    return SESSIES.geldig(cookie_uit(headers)) or _basic_ok(
+        headers.get(b"authorization"), inst.dashboard_gebruiker, inst.dashboard_wachtwoord)
 
 
 def controleer_beheer(inst, code: str | None, ip: str) -> tuple[int, str] | None:
@@ -162,7 +245,7 @@ class BeveiligingsMiddleware:
                 bericht = dict(bericht, headers=h)
             await send(bericht)
 
-        if pad in OPEN_PADEN:
+        if pad == "/api/health":
             return await self.app(scope, receive, stuur_met_headers)
 
         if is_docs and not self.inst.docs:
@@ -172,14 +255,6 @@ class BeveiligingsMiddleware:
             log.warning("Rate limit overschreden door %s op %s", ip, pad)
             return await _antwoord(stuur_met_headers, 429, b'{"detail":"Te veel verzoeken, probeer zo opnieuw"}',
                                    [(b"retry-after", b"60")])
-
-        if self.inst.login_aan and not _basic_ok(headers.get(b"authorization"),
-                                                 self.inst.dashboard_gebruiker, self.inst.dashboard_wachtwoord):
-            if headers.get(b"authorization"):
-                self.mislukte_logins += 1
-                log.warning("Mislukte login vanaf %s op %s", ip, pad)
-            return await _antwoord(stuur_met_headers, 401, b'{"detail":"Login vereist"}',
-                                   [(b"www-authenticate", b'Basic realm="GramIQ", charset="UTF-8"')])
 
         if scope.get("method", "GET").upper() in SCHRIJF_METHODES:
             if not _zelfde_herkomst(headers):
@@ -194,6 +269,14 @@ class BeveiligingsMiddleware:
                 lengte = MAX_BODY_BYTES + 1
             if lengte > MAX_BODY_BYTES or b"chunked" in headers.get(b"transfer-encoding", b""):
                 return await _antwoord(stuur_met_headers, 413, b'{"detail":"Verzoek te groot"}')
+
+        beschermd = (pad.startswith("/api/") and pad not in OPEN_API) or is_docs
+        if beschermd and not is_aangemeld(self.inst, headers):
+            if headers.get(b"authorization"):
+                self.mislukte_logins += 1
+                log.warning("Mislukte login vanaf %s op %s", ip, pad)
+            # bewust geen WWW-Authenticate: het dashboard toont zijn eigen aanmeldpagina
+            return await _antwoord(stuur_met_headers, 401, b'{"detail":"Login vereist"}')
 
         return await self.app(scope, receive, stuur_met_headers)
 

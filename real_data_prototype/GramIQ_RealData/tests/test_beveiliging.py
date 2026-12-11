@@ -20,11 +20,18 @@ def met_login(inst):
 
 
 # ------------------------------------------------------------------ login
-@pytest.mark.parametrize("pad", ["/", "/api/status", "/api/bakken", "/api/aiops", "/api/lab/leeg", "/api/database"])
+@pytest.mark.parametrize("pad", ["/api/status", "/api/bakken", "/api/aiops", "/api/lab/leeg", "/api/database",
+                                 "/api/weegschalen", "/api/wijzigingen", "/api/bestelling", "/docs"])
 def test_zonder_login_geen_toegang(client, met_login, pad):
     r = client.get(pad)
     assert r.status_code == 401
-    assert r.headers["www-authenticate"].startswith("Basic")
+    assert "www-authenticate" not in r.headers      # geen pop-up van de browser: eigen aanmeldpagina
+
+
+def test_dashboard_zelf_laadt_zonder_login_maar_zonder_gegevens(client, met_login):
+    r = client.get("/")
+    assert r.status_code == 200 and "<div id=\"root\">" in r.text
+    assert "Broccoli" not in r.text                   # de gegevens komen pas na het aanmelden via de API
 
 
 @pytest.mark.parametrize("gebruiker, ww", [("winkel", "fout"), ("admin", "een-lang-wachtwoord-123"), ("", ""),

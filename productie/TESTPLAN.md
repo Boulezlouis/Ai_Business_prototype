@@ -6,7 +6,7 @@ in CI (`.github/workflows/tests.yml`) bij elke push. Een rode build betekent: ni
 
 ```bash
 cd real_data_prototype/GramIQ_RealData
-python -m pytest                    # functioneel + security + regressie + AI-Ops + onderhoud (149 tests, ~20 s)
+python -m pytest                    # functioneel + security + regressie + AI-Ops + onderhoud (170 tests, ~20 s)
 python -m pytest -m performance     # performantie (9 tests, ~1 min)
 python tests/belastingstest.py      # belastingstest tegen een draaiende installatie
 ```
@@ -31,7 +31,8 @@ python tests/belastingstest.py      # belastingstest tegen een draaiende install
 | Geheugen vol laten lopen met een reuzenpakket | CONNECT met opgegeven lengte van 2 MB | ✅ verbinding verbroken |
 | Replay van oude berichten (productie) | bericht van een uur vóór het laatste | ✅ geweigerd (`tijdstip_achteruit`) |
 | Schijf vol laten lopen met rommelberichten | 5.100 ongeldige berichten | ✅ hoogstens enkele auditrijen per minuut |
-| Dashboard/API zonder login | 6 routes zonder of met fout wachtwoord, kapotte `Authorization`-headers | ✅ 401, nooit 500 |
+| Dashboard/API zonder login | 9 routes zonder of met fout wachtwoord, kapotte `Authorization`-headers | ✅ 401, nooit 500, geen pop-up |
+| Aanmeldpagina (`test_login.py`) | fout wachtwoord, verzonnen/verlopen/te lang token, afmelden + gestolen cookie, session fixation, aanmelden vanaf een andere site, extra velden | ✅ cookie HttpOnly + SameSite=Strict (+ Secure in productie); na afmelden meteen ongeldig; 429 na 10 fouten |
 | Brute force op het wachtwoord | rate limit per IP | ✅ 429 na de limiet, per IP |
 | Clickjacking, XSS, MIME-sniffing, externe scripts | headers op elke route | ✅ CSP zonder externe bronnen, `X-Frame-Options: DENY`, `nosniff`, `no-referrer` |
 | Andere website leest de API uit (CORS) | verzoek met vreemde `Origin` | ✅ geen `Access-Control-Allow-Origin` |
