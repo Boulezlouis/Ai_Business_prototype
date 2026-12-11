@@ -9,7 +9,7 @@ De winkel weet hoeveel er nog ligt, de AI voorspelt wanneer een bak leeg raakt e
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Echte data](https://img.shields.io/badge/data-878.503%20echte%20verkopen-24804F)](https://www.kaggle.com/datasets/yapwh1208/supermarket-sales-data)
 
-[🎮 Meteen proberen](#proberen) · [🚀 Zelf opstarten](#opstarten) · [🧪 Wat je kan testen](#testen) · [🛠️ Problemen?](#problemen)
+[🎮 Meteen proberen](#proberen) · [🚀 Zelf opstarten](#opstarten) · [🧪 Wat je kan testen](#testen) · [📚 Documentatie](#documentatie) · [🛠️ Problemen?](#problemen)
 
 </div>
 
@@ -65,7 +65,9 @@ flowchart LR
 |---|---|
 | `python start.py --snelheid 180` | sneller: 1 seconde = 3 minuten in de winkel (standaard 60) |
 | `python start.py --start "2023-01-20 08:30"` | de drukste dag van de testperiode afspelen (kan van juli 2020 tot juni 2023) |
+| `python start.py --dagen 3` | hoeveel dagen de simulator afspeelt (standaard 7) |
 | `python start.py --schoon` | met een lege database beginnen |
+| `python start.py --login winkel:Groenten-2026! --beheercode Beheer-GramIQ-77` | zoals in productie: eerst aanmelden op het dashboard, plus een aparte code voor het tabblad ⚙️ Beheer |
 | `python start.py --geen-simulator` | enkel broker + backend, bv. om echte weegschalen aan te sluiten |
 | `python start.py --opnieuw` | `.venv` opnieuw aanmaken als er iets misging bij het installeren |
 | `python start.py --help` | alle opties |
@@ -83,6 +85,9 @@ Draait er al een MQTT-broker op poort 1883 (bv. Mosquitto via `docker-compose up
 | **Dashboard → 📡 Live winkel** | Vier bakken met live gewicht, status en de AI-voorspelling *leeg om …* met foutmarge, plus het bestelvoorstel van de dag | Kijk hoe de bakken leeglopen en bijgevuld worden. Klik op een bak voor de grafiek. |
 | **Dashboard → 🧪 AI-lab** · *Wanneer is de bak leeg?* | Jij vult in: bak, gewicht, uur, dag en hoe druk het is. De echte AI rekent meteen. | Gebruik de schuifjes, de voorbeelden of 🎲 *Verras me*. Vergelijk de AI met de simpele berekening. |
 | **Dashboard → 🧪 AI-lab** · *Hoeveel bestellen?* | Bestelvoorstel voor elk van de 57 producten op elke dag van 2020–2023, naast wat er die dag echt verkocht werd | Kies 🧪 *Dag uit de testperiode*: die dagen heeft de AI nooit gezien. |
+| **Dashboard → 📡 Live winkel** · *Bestelvoorstel* | Per bak het voorstel van de AI, dat een medewerker bevestigt of aanpast (met een reden bij een grote afwijking) | Pas een bestelling sterk aan en kijk welke redenen je kan kiezen. |
+| **Dashboard → ⚙️ Beheer** | Weegschalen aan een product koppelen, producten toevoegen, logboek van alle wijzigingen | Start met `--beheercode` en koppel een weegschaal aan een ander product. |
+| **Aanmeldpagina** | Met `--login` vraagt het dashboard eerst een login, zoals in het filiaal | Probeer eerst een fout wachtwoord, daarna het juiste. |
 | **http://127.0.0.1:8000/docs** | De volledige API van de backend | Elke route uitproberen, rechtstreeks in je browser. |
 | **[3D-demo](https://jonaskee.github.io/Ai_Business_prototype/)** | Met vs. zonder GramIQ, en het spel | Speel één dag met weegschalen en één dag blind. |
 
@@ -95,8 +100,8 @@ Draait er al een MQTT-broker op poort 1883 (bv. Mosquitto via `docker-compose up
 
 ## 🤖 De AI in cijfers
 
-Twee modellen (Gradient Boosting), getraind op juli 2020 – december 2022 en eerlijk getest op
-**januari – juni 2023**, een periode die de AI nooit gezien heeft.
+Twee modellen (Gradient Boosting), getraind op juli 2020 – juni 2022, afgesteld op juli – december 2022
+en eerlijk getest op **januari – juni 2023**, een periode die de AI nooit gezien heeft.
 
 | Model | Vraag | Resultaat op de testperiode |
 |---|---|---|
@@ -113,7 +118,10 @@ De weegschalen zelf zijn nog gesimuleerd. Wat echt is en wat aangenomen staat in
 |---|---|
 | `start.py` · `start.bat` · `start.sh` | Alles in één keer installeren en opstarten |
 | [`real_data_prototype/GramIQ_RealData/`](real_data_prototype/GramIQ_RealData/README.md) | **Het prototype op echte data**: simulator, MQTT-broker, backend, AI en dashboard |
+| [`documentatie/`](documentatie/GramIQ_Projectdocumentatie.md) | **Volledige projectdocumentatie**: architectuur, data, beide AI-modellen, installatie, testen, beperkingen |
+| [`productie/`](productie/README.md) | Dossier van prototype naar pilot: testplan, infrastructuur, SLA, AVG, AI Act, handleiding, AI-Ops |
 | [`docs/`](docs/README.md) | De 3D-demo en het spel (GitHub Pages) |
+| `presentatie/` | Demovideo's en presentatiemateriaal (zie hieronder) |
 | `GramIQ_Project_v2_Met_Dashboard/` | Vorige versie, met gesimuleerde kassadata |
 | `real_data_prototype/archive (1)/` | De ruwe Kaggle-dataset (vier CSV-bestanden) |
 
@@ -129,6 +137,27 @@ beveiliging en AVG, AI Act, technische documentatie, gebruikershandleiding, RACI
 cd real_data_prototype/GramIQ_RealData
 python -m pytest                    # tests (na python start.py --installeer en pip install pytest httpx)
 ```
+
+<a id="documentatie"></a>
+
+## 📚 Documentatie
+
+| Document | Voor wie | Inhoud |
+|---|---|---|
+| **[Projectdocumentatie](documentatie/GramIQ_Projectdocumentatie.md)** | Iedereen | Het volledige overzicht in één document: probleem en oplossing, architectuur, data, AI 1 en AI 2 in detail, installatie, testen, beperkingen, woordenlijst |
+| [GramIQ_RealData/README.md](real_data_prototype/GramIQ_RealData/README.md) | Ontwikkelaars | Dataset, elk onderdeel apart opstarten, AI trainen, API |
+| [UITLEG_DASHBOARD.md](real_data_prototype/GramIQ_RealData/UITLEG_DASHBOARD.md) | Demo en presentatie | Wat elk getal op het dashboard betekent |
+| [productie/](productie/README.md) | Opdrachtgever, IT, beheerder | Alles voor de pilot, met de go/no-go-criteria |
+| [productie/GEBRUIKERSHANDLEIDING.md](productie/GEBRUIKERSHANDLEIDING.md) | Medewerkers | Het dashboard gebruiken in de winkel |
+
+## 🎬 Presentatie
+
+| Bestand | Inhoud |
+|---|---|
+| `presentatie/GramIQ_in_productie_met_muziek.mp4` | Demovideo van een werkdag in het pilotfiliaal: aanmelden, live bakken, bestelling bevestigen en aanpassen, AI-Ops, een nieuwe weegschaal koppelen (ook zonder muziek: `GramIQ_in_productie.mp4`) |
+| `presentatie/maak_demo_video.py` | Maakt die video opnieuw (Playwright + Microsoft Edge, zie de uitleg bovenaan het script) |
+| `presentatie/practicum1/` | Practicum 1: causale grafieken AS-IS en TO-BE (`.png`), uitlegvideo `GramIQ_uitleg_grafieken.mp4` en de spreektekst (`Spreektekst_practicum1.md`) |
+| `GramIQ verbetervoorstel fase 2 (samengevoegd).pptx` | Het verbetervoorstel van fase 2 (pilot en planning) |
 
 <a id="problemen"></a>
 
