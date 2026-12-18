@@ -4,15 +4,16 @@
 
 | | |
 |---|---|
-| Versie | 1.0 (backend `1.0.0-mvp`) |
-| Datum | 11 december 2026 |
+| Versie | 1.1 (backend `1.0.0-mvp`) |
+| Datum | 18 december 2026 |
 | Status | Werkend prototype op echte verkoopdata, klaargemaakt voor een pilot in één filiaal |
 | Doelgroep | Docenten, opdrachtgever, nieuwe teamleden en ontwikkelaars |
 | Code | `real_data_prototype/GramIQ_RealData/` (huidige versie), `start.py` (opstarten) |
 
 Dit document geeft in één geheel een overzicht van het project: welk probleem GramIQ oplost, hoe het systeem
 in elkaar zit, hoe de twee AI-modellen werken en hoe goed ze zijn, en hoe je alles opstart, test en verder
-ontwikkelt. Voor details per onderwerp verwijst het naar de bestaande documenten (zie [hoofdstuk 14](#14-overzicht-van-de-documentatie)).
+ontwikkelt. Hoofdstuk 14 is een korte technische naslag voor ontwikkelaars. De andere documenten in de
+repo staan in [hoofdstuk 15](#15-overzicht-van-de-documentatie).
 
 ---
 
@@ -31,8 +32,9 @@ ontwikkelt. Voor details per onderwerp verwijst het naar de bestaande documenten
 11. [Van prototype naar productie](#11-van-prototype-naar-productie)
 12. [Beperkingen en volgende stappen](#12-beperkingen-en-volgende-stappen)
 13. [Projectstructuur](#13-projectstructuur)
-14. [Overzicht van de documentatie](#14-overzicht-van-de-documentatie)
-15. [Woordenlijst](#15-woordenlijst)
+14. [Technische naslag](#14-technische-naslag)
+15. [Overzicht van de documentatie](#15-overzicht-van-de-documentatie)
+16. [Woordenlijst](#16-woordenlijst)
 
 ---
 
@@ -139,7 +141,7 @@ Wat er gebeurt met één bericht van weegschaal 01:
 6. **Ruisfilter**: de mediaan van de laatste 7 metingen. Korte pieken (een hand in de bak, iemand die leunt)
    verdwijnen zo.
 7. **Per minuut**: de daling per minuut wordt het verbruik (dalingen onder 50 g gelden als ruis). Een stijging
-   van minstens 1 kg of 10% van de capaciteit is een **bijvulling**.
+   van minstens 1 kg én minstens 10% van de capaciteit (het grootste van de twee) is een **bijvulling**.
 8. **Features en voorspelling**: eenmaal per minuut berekent de backend 20 kenmerken en laat AI 1 voorspellen
    binnen hoeveel open minuten de bak leeg is, met een marge.
 9. **Status**: op basis van % vol en de voorspelling (zie [5.4](#54-dashboard)).
@@ -293,9 +295,9 @@ backend zelf geserveerd op http://127.0.0.1:8000, dus Node.js is niet nodig om h
 
 | Tabblad | Inhoud |
 |---|---|
-| **📡 Live winkel** | Een kaart per bak (gewicht, % vol, geschat aantal stuks, verbruik, *leeg om* met marge, status), een grafiek van de laatste 4 uur, het bestelvoorstel van de dag met bevestigen of aanpassen, en een paneel *Kwaliteit van de AI* |
-| **🧪 AI-lab** | Zelf waarden invullen (bak, gewicht, uur, dag, drukte) en zien wat AI 1 voorspelt naast de simpele berekening; het bestelvoorstel bekijken voor elk van de 57 producten op elke dag van 2020–2023, naast de echte verkoop |
-| **⚙️ Beheer** | Weegschalen aan een product koppelen, producten toevoegen, logboek. Vraagt een aparte beheerderscode als die ingesteld is |
+| **Live winkel** | Een kaart per bak (gewicht, % vol, geschat aantal stuks, verbruik, *leeg om* met marge, status), een grafiek van de laatste 4 uur, het bestelvoorstel van de dag met bevestigen of aanpassen, en een paneel *Kwaliteit van de AI* |
+| **AI-lab** | Zelf waarden invullen (bak, gewicht, uur, dag, drukte) en zien wat AI 1 voorspelt naast de simpele berekening; het bestelvoorstel bekijken voor elk van de 57 producten op elke dag van 2020–2023, naast de echte verkoop |
+| **Beheer** | Weegschalen aan een product koppelen, producten toevoegen, logboek. Vraagt een aparte beheerderscode als die ingesteld is |
 
 **Statusregels per bak** (`bepaal_status` in `backend/main.py`):
 
@@ -327,7 +329,7 @@ medewerkers in [productie/GEBRUIKERSHANDLEIDING.md](../productie/GEBRUIKERSHANDL
 ### 5.6 3D-demo (`docs/`)
 
 Een losstaande webpagina (`docs/index.html`, online via GitHub Pages) die een echte verkoopdag afspeelt in een
-3D-winkel, twee keer tegelijk: één winkel met GramIQ en één zonder. Met **🎮 Speel zelf** word je de
+3D-winkel, twee keer tegelijk: één winkel met GramIQ en één zonder. Met **Speel zelf** word je de
 medewerker en vul je zelf de bakken bij, om te vergelijken met de AI. Er is niets voor te installeren.
 Zie [docs/README.md](../docs/README.md).
 
@@ -431,8 +433,8 @@ verkopen tot en met gisteren en de inkoopprijs van vandaag. Meer gebruikt het mo
 - **Kost** = bestelvoorstel × inkoopprijs van vandaag.
 - Bestand: `ai/bestelmodel.py` → `ai/model_bestelling.joblib`, `.json` en `ai/bestel_rapport.json`.
 
-**Voorbeeld (broccoli, 1 juni 2023)**: verwacht 11,5 kg, veilig 16,3 kg, verlies 9,3%
-→ bestellen 16,3 ÷ (1 − 0,093) = **18,0 kg**.
+**Voorbeeld (broccoli, 1 juni 2023)**: verwacht 11,5 kg, veilig 15,9 kg, verlies 9,3%
+→ bestellen 15,9 ÷ (1 − 0,093) = **17,5 kg**.
 
 **Waarom 80%?** Het is een afweging tussen een lege bak (te weinig besteld) en weggooien (te veel besteld).
 De waarde is aan te passen via `KWANTIEL` in `ai/bestelmodel.py`.
@@ -455,10 +457,10 @@ Testperiode januari – juni 2023 (nooit gezien tijdens het trainen):
 | | Gem. fout AI | Zelfde dag vorige week | Gem. laatste 7 dagen | Bestelling volstond |
 |---|---|---|---|---|
 | **Alle 57 producten** | **4,7 kg** | 6,6 kg | 5,5 kg | 78% van de dagen |
-| Broccoli | 5,0 kg | 7,8 kg | 6,4 kg | 83% |
+| Broccoli | 4,9 kg | 7,8 kg | 6,4 kg | 82% |
 | Lotuswortel | 4,8 kg | 6,7 kg | 5,9 kg | 81% |
-| Aubergine | 4,5 kg | 6,3 kg | 5,7 kg | 76% |
-| Groene paprika | 6,7 kg | 10,9 kg | 9,0 kg | 84% |
+| Aubergine | 4,4 kg | 6,3 kg | 5,7 kg | 74% |
+| Groene paprika | 6,7 kg | 10,9 kg | 9,0 kg | 82% |
 
 De AI is voor elk van de vier producten beter dan beide eenvoudige regels.
 
@@ -553,13 +555,13 @@ cd .. && python -m pytest           # regressie- en kwaliteitstests
 | Functioneel en security | `tests/test_validatie.py`, `test_beveiliging.py`, `test_login.py`, `test_mqtt_broker.py` | Invoercontrole, login, rate limit, headers, rechten op de broker |
 | Menselijk toezicht en beheer | `tests/test_toezicht_beheer.py` | Bestelling bevestigen, redenen, beheerderscode, logboek |
 | Regressie | `tests/test_regressie.py` + `regressie_snapshot.json` | De AI-uitvoer verandert niet onbedoeld, en het model blijft beter dan de simpele regel |
-| AI-Ops en onderhoud | `tests/test_aiops.py`, `test_onderhoud.py` | Evaluatie van voorspellingen, alarmen, back-up en herstel |
+| AI-Ops en onderhoud | `tests/test_aiops.py`, `test_onderhoud.py` | Evaluatie van voorspellingen, alarmen, back-up en bewaartermijn (herstel wordt nog niet automatisch getest) |
 | Performantie | `tests/test_performance.py`, `belastingstest.py` | Verwerkingssnelheid en belasting met veel weegschalen |
 
 ```bash
 cd real_data_prototype/GramIQ_RealData
-python -m pytest                    # alle tests
-python -m pytest -m performance     # performantietests
+python -m pytest                    # alle tests behalve de performantietests (170)
+python -m pytest -m performance     # performantietests (9)
 ```
 
 Bij elke push draait GitHub Actions (`.github/workflows/tests.yml`) de tests, de performantietests, een
@@ -650,12 +652,202 @@ Ai_Business_prototype/
 
 ---
 
-## 14. Overzicht van de documentatie
+## 14. Technische naslag
+
+Het minimum dat een ontwikkelaar nodig heeft om de code te begrijpen, op te starten en aan te passen. Paden
+zonder map ervoor zijn relatief tegenover `real_data_prototype/GramIQ_RealData/`.
+
+### 14.1 Processen en poorten
+
+| Proces | Gestart door | Poort | Rol |
+|---|---|---|---|
+| `start.py` | jij | – | Installeert alles in `.venv`, start de drie processen hieronder en stopt ze samen |
+| `mqtt_broker.py` | `start.py`, enkel als er nog geen broker draait | 1883 (enkel `127.0.0.1` en `::1`) | Mini-broker in Python met login en rechten |
+| Backend (`uvicorn main:app` in `backend/`) | `start.py` | 8000 (bezet: eerste vrije poort tot 20 hoger) | MQTT-client, verwerking, AI, SQLite, REST-API, serveert `frontend/dist` |
+| `simulator/simulator.py` | `start.py` (niet met `--geen-simulator`) | – | Speelt echte verkopen af als metingen van vier weegschalen |
+| Vite (`npm run dev` in `frontend/`) | jij, enkel om te ontwikkelen | 3000 | Dashboard met hot reload; `/api` gaat naar poort 8000 |
+
+In productie draaien Mosquitto (MQTT over TLS, poort 8883), de backend en Caddy (HTTPS, poort 443) in Docker.
+De backend heeft naast uvicorn een MQTT-thread, een AI-Ops-thread (elke 60 s) en één schrijfthread voor de
+database.
+
+### 14.2 MQTT-contract (weegschaal naar backend)
+
+| | |
+|---|---|
+| Topic | `gramiq/weegschaal/NN` (NN = 1 tot 3 cijfers); de backend abonneert op `gramiq/weegschaal/+` |
+| Bericht | UTF-8 JSON, hoogstens 2.048 bytes, bv. `{"bak_id": "01", "gewicht_gram": 11572.0, "timestamp": "2023-06-01 10:53:54"}` |
+| `bak_id` | 1 tot 3 cijfers, aangevuld tot 2 (`7` → `07`), gelijk aan het nummer in het topic |
+| `gewicht_gram` | getal tussen −1.000 en 100.000; de backend trekt de tarra af |
+| `timestamp` | `JJJJ-MM-DD UU:MM:SS`; met tijdcontrole (standaard aan in productie) hoogstens 5 min vooruit en 1 dag oud |
+| Rechten | `backend` mag enkel lezen, `weegschaal-NN` mag enkel op zijn eigen topic publiceren |
+
+Andere velden worden genegeerd. Geweigerde berichten worden per reden geteld in `GET /api/aiops`.
+
+### 14.3 Backend-modules
+
+| Bestand | Verantwoordelijkheid |
+|---|---|
+| `backend/main.py` | Opstarten, MQTT-client, verwerking van metingen (tarra, mediaanfilter over 7 metingen, verbruik, features, voorspelling, status), bestelvoorstel, AI-lab, alle routes |
+| `backend/config.py` | Instellingen uit omgevingsvariabelen; in productiemodus weigert de backend te starten als iets onveilig is |
+| `backend/beveiliging.py` | Rate limit, CSRF-controle, login (sessiecookie), beveiligingsheaders, docs uit, beheerderscode |
+| `backend/validatie.py` | Regels voor een geldig weegschaalbericht |
+| `backend/aiops.py` | Voorspellingen achteraf toetsen, alarmen, webhook |
+| `backend/database.py` | SQLite met een schrijfthread, back-up, bewaartermijn |
+| `ai/` | Data inlezen, weegschaalmodel, features (gedeeld met de backend), training, draagbare JSON-modellen |
+| `ops/onderhoud.py` | Back-up, herstel, opruimen, controle, weekrapport |
+
+### 14.4 Configuratie
+
+De belangrijkste omgevingsvariabelen (`backend/config.py`):
+
+| Variabele | Standaard | Betekenis | In productie |
+|---|---|---|---|
+| `GRAMIQ_MODUS` | `demo` | `demo` of `productie` | `productie` |
+| `GRAMIQ_DASHBOARD_GEBRUIKER` / `_WACHTWOORD` | leeg (geen login) | Login van het filiaal | verplicht, wachtwoord minstens 12 tekens |
+| `GRAMIQ_BEHEER_WACHTWOORD` | leeg | Beheerderscode (header `X-GramIQ-Beheer`) | minstens 12 tekens; leeg = beheer uit |
+| `GRAMIQ_DOCS` | aan in demo | `/docs` tonen | moet uit |
+| `GRAMIQ_TIJDCONTROLE` | uit in demo | Tijdstip van een meting controleren | standaard aan |
+| `GRAMIQ_RATE_LIMIT` | `1200` | Verzoeken per minuut per IP-adres | – |
+| `GRAMIQ_ALARM_WEBHOOK` | leeg | URL voor AI-Ops-alarmen | moet `https://` zijn |
+| `MQTT_HOST`, `MQTT_POORT` | `localhost`, 1883 (8883 met TLS) | Broker | – |
+| `MQTT_GEBRUIKER` / `MQTT_WACHTWOORD` | leeg | Login bij de broker | verplicht |
+| `MQTT_TLS`, `MQTT_CA` | uit in demo, leeg | Versleuteld verbinden | TLS moet aan |
+| `GRAMIQ_DB`, `GRAMIQ_LOG_MAP`, `GRAMIQ_DATA` | `data/gramiq.db`, `data/logs`, niet gezet | Database, logs, map met de kassadata | – |
+
+### 14.5 API
+
+In de demo op `http://127.0.0.1:8000`; met docs aan staat de interactieve documentatie op `/docs`.
+"Login" geldt enkel als er een login ingesteld is. Schrijfverzoeken moeten JSON zijn, hoogstens 8 KB, en van
+het dashboard zelf komen.
+
+| Methode en pad | Doel | Toegang |
+|---|---|---|
+| `GET /api/health` | Werkt alles? (monitoring) | open |
+| `GET /api/sessie`, `POST /api/login`, `POST /api/logout` | Aanmelden en afmelden (sessiecookie) | open |
+| `GET /api/status` | Versie, modus, modellen, MQTT, simulatietijd | login |
+| `GET /api/bakken` | Huidige toestand en voorspelling per bak | login |
+| `GET /api/historiek/{bak_id}`, `GET /api/metingen/{bak_id}` | Gewicht en voorspelling per minuut, ruwe metingen | login |
+| `GET /api/bestelling` | Bestelvoorstel van vandaag per bak | login |
+| `POST /api/bestelling/{bak_id}` | Medewerker bevestigt of past de bestelling aan | login |
+| `GET /api/lab/leeg`, `/api/lab/producten`, `/api/lab/bestelling` | AI-lab | login |
+| `GET /api/aiops` | Kwaliteit van de AI, datakwaliteit, alarmen | login |
+| `GET /api/weegschalen`, `GET /api/producten`, `GET /api/wijzigingen` | Weegschalen, producten, logboek | login |
+| `PUT /api/weegschalen/{bak_id}`, `POST /api/producten` | Weegschaal koppelen, product toevoegen | login + beheerderscode |
+| `GET /api/model`, `GET /api/database` | Info over het model en de database | login |
+
+### 14.6 Database
+
+SQLite (`data/gramiq.db`), in WAL-modus zodat de API kan lezen terwijl de schrijfthread schrijft.
+
+| Tabel | Inhoud |
+|---|---|
+| `producten` | Naam, stukgewicht, capaciteit, code voor het model en de kassa |
+| `weegschalen` | Bak-nummer, gekoppeld product, tarra, actief |
+| `metingen` | Ruw en gefilterd gewicht, % vol, stuks, per meting |
+| `voorspellingen` | Minuten tot leeg, *leeg om*, methode, verbruik |
+| `ai_evaluaties`, `bestel_evaluaties` | Voorspellingen achteraf vergeleken met de werkelijkheid (AI-Ops) |
+| `geweigerde_berichten` | Ongeldige MQTT-berichten met reden |
+| `bestellingen` | Bevestigde of aangepaste bestellingen van de medewerker |
+| `wijzigingen` | Logboek van beheerwijzigingen |
+| `schema_info` | Schemaversie |
+
+### 14.7 AI-modellen hertrainen
+
+Enkel nodig na een wijziging aan de data, de producten, de features of de modelinstellingen:
+
+```bash
+cd real_data_prototype/GramIQ_RealData/ai
+pip install -r requirements.txt          # scikit-learn, enkel nodig om te trainen
+python genereer_dataset.py               # trainingsdata + data/vraagprofiel.json
+python train_model.py                    # AI 1 -> ai/model_leeg.joblib + .json + model_rapport.json
+python bestelmodel.py                    # AI 2 -> ai/model_bestelling.joblib + .json + bestel_rapport.json
+python draagbaar_model.py --controleer   # JSON-modellen vergelijken met scikit-learn
+cd .. && python -m pytest                # regressie + kwaliteitsdrempels
+```
+
+De backend gebruikt enkel de `.json`-versies; de `.joblib`-bestanden laden alleen met scikit-learn 1.5.1.
+Na een bewuste wijziging aan de AI-uitvoer maak je een nieuwe momentopname met `python -m pytest --nieuwe-snapshot`.
+
+### 14.8 Dashboard
+
+React 18 en Vite in `frontend/`; grafieken met recharts. `start.py` bouwt `frontend/dist` opnieuw als de broncode
+veranderde en Node.js aanwezig is; de backend serveert die map.
+
+| Bestand | Inhoud |
+|---|---|
+| `src/App.jsx` | Kiest tussen aanmeldpagina en dashboard; statusbalk en tabblad *Live winkel* (bakken, grafiek, bestelvoorstel, kwaliteit van de AI) |
+| `src/Login.jsx` | Aanmeldpagina |
+| `src/AiLab.jsx` | Tabblad *AI-lab*: wanneer is de bak leeg, hoeveel bestellen |
+| `src/Beheer.jsx` | Tabblad *Beheer*: weegschalen koppelen, producten toevoegen, logboek |
+| `src/schrijf.js` | Schrijfverzoeken naar de API als JSON, met de beheerderscode als die gegeven is |
+
+### 14.9 Opties van `start.py`
+
+| Optie | Standaard | Uitleg |
+|---|---|---|
+| `--snelheid` | `60` | 1 seconde = zoveel seconden in de winkel |
+| `--start` | `2023-06-01 08:30` | Starttijd van de simulator (2020-07-01 tot 2023-06-30) |
+| `--dagen` | `7` | Hoeveel dagen de simulator afspeelt |
+| `--poort`, `--mqtt-poort` | `8000`, `1883` | Poorten van het dashboard en de broker |
+| `--schoon` | uit | Met een lege database beginnen |
+| `--geen-simulator`, `--geen-browser` | uit | Enkel broker en backend; geen browser openen |
+| `--bouw` | uit | Dashboard altijd opnieuw bouwen (Node.js nodig) |
+| `--login GEBRUIKER:WACHTWOORD`, `--beheercode` | geen | Login en beheerderscode zoals in productie |
+| `--opnieuw`, `--installeer` | uit | `.venv` opnieuw aanmaken; enkel installeren |
+
+### 14.10 Installatie op de winkel-pc en onderhoud
+
+```bash
+cd real_data_prototype/GramIQ_RealData
+cp deploy/.env.voorbeeld deploy/.env                      # wachtwoorden en beheerderscode invullen
+sh deploy/maak_certificaten.sh gramiq.winkel.lan 192.168.10.5
+sh deploy/maak_mqtt_gebruikers.sh 01 02 03 04             # toont de wachtwoorden eenmalig
+mkdir -p deploy/kassadata deploy/backups
+cp <kassa-export>.csv deploy/kassadata/annex2.csv
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+curl -k https://gramiq.winkel.lan/api/health
+```
+
+Onderhoud met `ops/onderhoud.py`: `backup`, `opruimen`, `controle`, `rapport` (AI-Ops weekrapport) en
+`herstel <bestand>` (eerst de backend stoppen). Het Docker-image is nog niet gebouwd en getest.
+
+### 14.11 Tests en CI
+
+| Soort | Bestanden | Tests |
+|---|---|---|
+| Security | `test_validatie.py`, `test_beveiliging.py`, `test_login.py`, `test_mqtt_broker.py` | 122 |
+| Functioneel en security | `test_toezicht_beheer.py` | 31 |
+| Regressie | `test_regressie.py` | 3 |
+| AI-Ops en onderhoud | `test_aiops.py`, `test_onderhoud.py` | 14 |
+| Performantie (`-m performance`) | `test_performance.py` | 9 |
+
+`python -m pytest` draait de 170 gewone tests, `python -m pytest -m performance` de 9 performantietests.
+Bij elke push draait GitHub Actions (`.github/workflows/tests.yml`) beide, plus `pip-audit`, `bandit`,
+`npm audit` en een build van het dashboard.
+
+### 14.12 Bekende beperkingen in de code
+
+- **Deploy:** de Dockerfile zet `GRAMIQ_DATA=/data`, maar `docker-compose.prod.yml` koppelt de kassadata op
+  `/data/kassa`. Daardoor wordt `annex2.csv` in de container niet gevonden en laadt het bestelmodel niet.
+  Dit volgt uit de bestanden; in Docker is het niet getest.
+- **Ontwikkelen:** met `npm run dev` geeft elke schrijfactie 403, omdat de Vite-proxy de herkomst verandert.
+  Oplossing: `changeOrigin: false` in `frontend/vite.config.js`.
+- **API:** `PUT /api/weegschalen/1` geeft 404; `/01` werkt wel (geen aanvulling tot twee cijfers).
+- **CORS:** met login aan krijgt een CORS-preflight (`OPTIONS`) 401, dus `GRAMIQ_CORS_ORIGINS` werkt dan niet.
+- **Herstel:** `ops/onderhoud.py herstel` met een pad dat niet bestaat, vervangt de database door een leeg
+  bestand. De vorige staat dan nog in `gramiq.db.voor-herstel`.
+- **Privacy:** de aanmeldpagina zegt dat niet bijgehouden wordt wie zich aanmeldt, maar de backend logt het
+  IP-adres bij het aanmelden.
+
+---
+
+## 15. Overzicht van de documentatie
 
 | Document | Voor wie | Inhoud |
 |---|---|---|
 | [README.md](../README.md) | Iedereen | Proberen, opstarten, wat je kan testen, problemen |
-| **Dit document** | Iedereen | Volledig overzicht van het project |
+| **Dit document** | Iedereen | Volledig overzicht van het project, met een korte technische naslag (hoofdstuk 14) |
 | [GramIQ_RealData/README.md](../real_data_prototype/GramIQ_RealData/README.md) | Ontwikkelaars | Dataset, opstarten per onderdeel, AI en API in detail |
 | [UITLEG_DASHBOARD.md](../real_data_prototype/GramIQ_RealData/UITLEG_DASHBOARD.md) | Presentatie, demo | Wat elk onderdeel van het dashboard betekent |
 | [docs/README.md](../docs/README.md) | Iedereen | De 3D-demo en het spel |
@@ -669,7 +861,7 @@ Ai_Business_prototype/
 
 ---
 
-## 15. Woordenlijst
+## 16. Woordenlijst
 
 | Term | Betekenis |
 |---|---|

@@ -118,7 +118,7 @@ De weegschalen zelf zijn nog gesimuleerd. Wat echt is en wat aangenomen staat in
 |---|---|
 | `start.py` · `start.bat` · `start.sh` | Alles in één keer installeren en opstarten |
 | [`real_data_prototype/GramIQ_RealData/`](real_data_prototype/GramIQ_RealData/README.md) | **Het prototype op echte data**: simulator, MQTT-broker, backend, AI en dashboard |
-| [`documentatie/`](documentatie/GramIQ_Projectdocumentatie.md) | **Volledige projectdocumentatie**: architectuur, data, beide AI-modellen, installatie, testen, beperkingen |
+| [`documentatie/`](documentatie/GramIQ_Projectdocumentatie.md) | **Volledige projectdocumentatie** in één bestand: architectuur, data, beide AI-modellen, installatie, testen, beperkingen, en de technische naslag per onderdeel van de code |
 | [`productie/`](productie/README.md) | Dossier van prototype naar pilot: testplan, infrastructuur, SLA, AVG, AI Act, handleiding, AI-Ops |
 | [`docs/`](docs/README.md) | De 3D-demo en het spel (GitHub Pages) |
 | `presentatie/` | Demovideo's en presentatiemateriaal (zie hieronder) |
@@ -144,7 +144,7 @@ python -m pytest                    # tests (na python start.py --installeer en 
 
 | Document | Voor wie | Inhoud |
 |---|---|---|
-| **[Projectdocumentatie](documentatie/GramIQ_Projectdocumentatie.md)** | Iedereen | Het volledige overzicht in één document: probleem en oplossing, architectuur, data, AI 1 en AI 2 in detail, installatie, testen, beperkingen, woordenlijst |
+| **[Projectdocumentatie](documentatie/GramIQ_Projectdocumentatie.md)** | Iedereen | Alles in één document: probleem en oplossing, architectuur, data, AI 1 en AI 2 in detail, installatie, testen, beperkingen, woordenlijst, en de technische naslag (backend, API, database, AI-modellen, dashboard, 3D-demo, opstarten, deploy, tests) |
 | [GramIQ_RealData/README.md](real_data_prototype/GramIQ_RealData/README.md) | Ontwikkelaars | Dataset, elk onderdeel apart opstarten, AI trainen, API |
 | [UITLEG_DASHBOARD.md](real_data_prototype/GramIQ_RealData/UITLEG_DASHBOARD.md) | Demo en presentatie | Wat elk getal op het dashboard betekent |
 | [productie/](productie/README.md) | Opdrachtgever, IT, beheerder | Alles voor de pilot, met de go/no-go-criteria |
