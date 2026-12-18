@@ -82,17 +82,17 @@ inkoopprijs van vandaag. Voorbeeld: broccoli op 1 juni 2023.
 |---|---|---|
 | **Verwachte verkoop** | 11,5 kg | Beste schatting voor vandaag: de helft van de dagen meer, de helft minder |
 | **Verlies** | 9,3% | Deel dat normaal bederft of weggegooid wordt (uit de dataset) |
-| **Bestellen** | 18,0 kg | Het advies, zie hieronder |
+| **Bestellen** | 17,5 kg | Het advies, zie hieronder |
 | **Inkoopprijs** | ¥10,38/kg | Groothandelsprijs van die dag (Chinese yuan: de data komt uit een Chinese supermarkt) |
-| **Kost** | ¥186,67 | Bestellen × inkoopprijs |
+| **Kost** | ¥182,14 | Bestellen × inkoopprijs |
 | **Verkocht tot 18:29** | 11,9 kg | Wat er vandaag tot nu **echt** verkocht is, zie verder |
 | **Totaal inkoop** | | Som van de kosten van de vier producten |
 
 ### Hoe "Bestellen" berekend wordt
 
 1. **Veilige hoeveelheid**: de AI voorspelt ook een hoeveelheid die op **80% van de dagen**
-   volstaat (broccoli: 16,3 kg). Waarom niet 11,5 kg? Dan heb je de helft van de dagen te weinig.
-2. **Verlies erbij**: 16,3 ÷ (1 − 0,093) = **18,0 kg**.
+   volstaat (broccoli: 15,9 kg). Waarom niet 11,5 kg? Dan heb je de helft van de dagen te weinig.
+2. **Verlies erbij**: 15,9 ÷ (1 − 0,093) = **17,5 kg**.
 
 Waarom 80%? Een afweging tussen een lege bak en weggooien. Aan te passen in
 `ai/bestelmodel.py` (`KWANTIEL = 0.8`).
@@ -118,8 +118,8 @@ Om te weten:
   afrekenen; de weegschaal ziet een aankoop dus vroeger dan de kassa.
 - **Lege gesimuleerde bak**: vult het gesimuleerde personeel te laat bij, dan vindt de klant niets
   in de bak, maar zijn echte aankoop telt wel mee in "Verkocht tot".
-- **Verlies**: het balkje vergelijkt met de bestelling inclusief verlies (18,0 kg). Strikt genomen
-  is er na bederf maar 16,3 kg te verkopen.
+- **Verlies**: het balkje vergelijkt met de bestelling inclusief verlies (17,5 kg). Strikt genomen
+  is er na bederf maar 15,9 kg te verkopen.
 
 ### Getest
 

@@ -127,9 +127,9 @@ drukker is dan normaal (`drukte`).
 
 | Als de AI zegt… | …is de bak echt leeg na (mediaan) | helft van de gevallen tussen |
 |---|---|---|
-| 0–30 min | 22 min | 11 – 40 min |
+| 0–30 min | 24 min | 11 – 43 min |
 | 30–60 min | 51 min | 33 – 80 min |
-| 60–120 min | 102 min | 70 – 148 min |
+| 60–120 min | 102 min | 70 – 149 min |
 
 De fout is groter dan in v2 (15 min): echte klanten komen in golven en soms koopt één
 klant 5 kg in één keer. Dat is niet te voorspellen, maar wel eerlijk gemeten. De AI is
@@ -148,10 +148,10 @@ Eén model voor de 57 producten met minstens 300 verkoopdagen.
 | Testperiode jan–jun 2023 | Gem. fout AI | Zelfde dag vorige week | Gem. 7 dagen | Bestelling volstaat |
 |---|---|---|---|---|
 | Alle 57 producten | **4,7 kg** | 6,6 kg | 5,5 kg | 78% van de dagen |
-| Broccoli | 5,0 kg | 7,8 kg | 6,4 kg | 83% |
+| Broccoli | 4,9 kg | 7,8 kg | 6,4 kg | 82% |
 | Lotuswortel | 4,8 kg | 6,7 kg | 5,9 kg | 81% |
-| Aubergine | 4,5 kg | 6,3 kg | 5,7 kg | 76% |
-| Groene paprika | 6,7 kg | 10,9 kg | 9,0 kg | 84% |
+| Aubergine | 4,4 kg | 6,3 kg | 5,7 kg | 74% |
+| Groene paprika | 6,7 kg | 10,9 kg | 9,0 kg | 82% |
 
 Het dashboard toont het bestelvoorstel van de gesimuleerde dag, met wat er tot nu toe
 echt verkocht is.
